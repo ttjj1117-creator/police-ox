@@ -351,18 +351,21 @@ it("syncs independent immutable connection manifests without republishing receiv
 function sharedRefreshFixtures() {
   const previous = fixture(),
     refreshed = fixture(),
-    reviewed = reviewedFixture(6);
+    rev6 = reviewedFixture(6),
+    reviewed = reviewedFixture(7);
   refreshed.questionIndex[0].eligible = false;
   const previousFingerprint =
       "2b098752b4a7a20ad86c42c3b39a96453d74a32e6b65a81f112ffc8c6c42547e",
     refreshedFingerprint =
       "c7ab680df0bc76e8d466c277f9768979bafc5ec5dd22b9d286552edd944b2242",
     reviewedFingerprint =
-      "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78";
+      "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028";
+  const rev6Fingerprint = "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78";
   const fingerprints = new Map([
     [canonicalExplanationValue(previous), previousFingerprint],
     [canonicalExplanationValue(refreshed), refreshedFingerprint],
     [canonicalExplanationValue(reviewed), reviewedFingerprint],
+    [canonicalExplanationValue(rev6), rev6Fingerprint],
   ]);
   const digest = crypto.subtle.digest.bind(crypto.subtle);
   vi.spyOn(crypto.subtle, "digest").mockImplementation((algorithm, data) => {
@@ -382,6 +385,8 @@ function sharedRefreshFixtures() {
     previousFingerprint,
     refreshedFingerprint,
     reviewedFingerprint,
+    rev6,
+    rev6Fingerprint,
   };
 }
 
@@ -412,7 +417,7 @@ it("refreshes exactly the superseded shared handoff and never uploads the replac
   expect(remote.uploadValue).not.toHaveBeenCalled();
 });
 
-it.each(["previous", "refreshed"] as const)(
+it.each(["previous", "refreshed", "rev6"] as const)(
   "upgrades the %s approved shared handoff to the exact reviewed release without personal publication",
   async (release) => {
     const repo = repository(),
@@ -422,7 +427,7 @@ it.each(["previous", "refreshed"] as const)(
       installedFingerprint =
         release === "previous"
           ? releases.previousFingerprint
-          : releases.refreshedFingerprint;
+          : release === "rev6" ? releases.rev6Fingerprint : releases.refreshedFingerprint;
     await repo.merge(owner, "real", installed);
     await repo.mark(owner, "published", installedFingerprint);
     const before = await repo.read(owner, "real");
@@ -453,7 +458,7 @@ it("retries a reviewed shared release after failed, missing, stale, empty or una
   await repo.merge(owner, "real", refreshed);
   await repo.mark(owner, "published", refreshedFingerprint);
   const before = await repo.read(owner, "real"),
-    blank = reviewedFixture(7);
+    blank = reviewedFixture(8);
   blank.questionIndex = [];
   const shared = vi
     .spyOn(SharedLibrary.prototype, "getFrequentIssues")
@@ -462,7 +467,7 @@ it("retries a reviewed shared release after failed, missing, stale, empty or una
     .mockResolvedValueOnce(previous)
     .mockResolvedValueOnce(refreshed)
     .mockResolvedValueOnce(blank)
-    .mockResolvedValueOnce(reviewedFixture(7))
+    .mockResolvedValueOnce(reviewedFixture(8))
     .mockResolvedValueOnce(reviewed);
   const options = { repository: repo, transport: remote.value, shared: true };
   await expect(
