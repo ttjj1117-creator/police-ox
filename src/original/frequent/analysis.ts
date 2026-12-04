@@ -1,5 +1,6 @@
 import type { Asset, Namespace, Question } from "../model";
 import { bookNodes, isEligible, units } from "../validation";
+import { hasFrequentBookUnit, UNASSIGNED_BOOK_UNIT } from "./navigation";
 import {
   canonicalExplanationValue as canonical,
   explanationIndex,
@@ -138,6 +139,7 @@ function isBookDescendant(id: string, ancestor: string) {
 /** Uses the same confirmed study-group/book-position rules as the existing selector. */
 export function matchesFrequentUnit(q: Question, unitId: string): boolean {
   if (!unitId) return true;
+  if (unitId === UNASSIGNED_BOOK_UNIT) return !hasFrequentBookUnit(q);
   const classification = q.classification;
   if (!classification) return false;
   const unit = units.find(

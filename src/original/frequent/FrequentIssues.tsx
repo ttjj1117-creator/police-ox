@@ -16,6 +16,12 @@ import {
   emptyFrequentFilter,
   getFrequentIssuesIndex,
 } from "./analysis";
+import { FrequentUnitNavigation } from "./FrequentUnitNavigation";
+import {
+  filterFrequentTitles,
+  frequentUnitPath,
+  frequentUnitSubject,
+} from "./navigation";
 import "./frequent.css";
 
 type FrequentIndex = Awaited<ReturnType<typeof getFrequentIssuesIndex>>;
@@ -47,6 +53,8 @@ export interface FrequentViewState {
   detailScroll: number;
   detailOpen: boolean;
   reading: FrequentReadingViewState;
+  unitNavigationOpen: boolean | null;
+  expandedUnits: string[];
 }
 
 export function createFrequentViewState(): FrequentViewState {
@@ -62,6 +70,8 @@ export function createFrequentViewState(): FrequentViewState {
     detailScroll: 0,
     detailOpen: false,
     reading: emptyReadingView(),
+    unitNavigationOpen: null,
+    expandedUnits: [],
   };
 }
 
@@ -96,6 +106,13 @@ export function normalizeFrequentViewState(
     listPaneScroll: position(value.listPaneScroll),
     detailScroll: position(value.detailScroll),
     detailOpen: canonicalSelection && (value.detailOpen ?? true),
+    unitNavigationOpen:
+      typeof value.unitNavigationOpen === "boolean"
+        ? value.unitNavigationOpen
+        : null,
+    expandedUnits: Array.isArray(value.expandedUnits)
+      ? value.expandedUnits.filter((id) => typeof id === "string")
+      : [],
     reading: canonicalSelection
       ? (value.reading ?? emptyReadingView())
       : emptyReadingView(),
@@ -571,12 +588,14 @@ export function FrequentIssues({
   }, [eligible, defaultSubject, viewState, onViewStateChange]);
   const rootRef = useRef<HTMLElement>(null);
   const [narrow, setNarrow] = useState(window.innerWidth <= 850);
+  const [compactUnits, setCompactUnits] = useState(window.innerWidth <= 850);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setNarrow(entry.contentRect.width <= 850),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      setNarrow(entry.contentRect.width <= 850);
+      setCompactUnits(entry.contentRect.width <= 850);
+    });
     observer.observe(root);
     return () => observer.disconnect();
   }, [hidden]);
@@ -743,7 +762,10 @@ export function FrequentIssues({
     patch(currentPosition());
     onPractice(questions.map((question) => question.id));
   };
-  const changeFilter = (value: Partial<FrequentFilter>) =>
+  const changeFilter = (
+    value: Partial<FrequentFilter>,
+    extra: Partial<FrequentViewState> = {},
+  ) =>
     patch({
       filter: { ...viewState.filter, ...value },
       page: 0,
@@ -752,6 +774,7 @@ export function FrequentIssues({
       detailOpen: false,
       listPaneScroll: 0,
       detailScroll: 0,
+      ...extra,
     });
   const choices = (field: "examCode" | "year" | "round") =>
     Array.from(
@@ -769,14 +792,14 @@ export function FrequentIssues({
     (row) => row.key === viewState.selectedKey,
   );
   const rows = result?.rows ?? [];
-  const search = viewState.search.trim().toLocaleLowerCase("ko");
-  const visibleRows = rows.filter(
-    (row) =>
-      !search ||
-      [row.title, ...row.aliases].some((title) =>
-        title.toLocaleLowerCase("ko").includes(search),
-      ),
+  const search = viewState.search.trim();
+  const visibleRows = useMemo(
+    () => filterFrequentTitles(rows, viewState.search),
+    [rows, viewState.search],
   );
+  const unitPath = frequentUnitPath(viewState.filter.unitId).join(" › ");
+  const unitNavigationOpen =
+    !viewState.detailOpen && (viewState.unitNavigationOpen ?? !compactUnits);
   const ranks = new Map<string, number>();
   const groupCounts = new Map<string, number>();
   for (const row of rows) {
@@ -911,6 +934,12 @@ export function FrequentIssues({
               onChange={(event) => changeFilter({ unitId: event.target.value })}
             >
               <option value="">전체 단원</option>
+              {viewState.filter.unitId &&
+                !units.some(
+                  (unit) => unit.code === viewState.filter.unitId,
+                ) && (
+                  <option value={viewState.filter.unitId}>{unitPath}</option>
+                )}
               {Array.from(
                 new Set(
                   units
@@ -1022,255 +1051,345 @@ export function FrequentIssues({
                 </p>
                 <Coverage result={result} />
               </div>
-              <div className="frequent-workspace">
-                <div className="frequent-list-area" ref={listRef}>
-                  <label className="frequent-search">
-                    쟁점·별칭 검색
-                    <input
-                      type="search"
-                      value={viewState.search}
-                      placeholder="쟁점명 또는 별칭으로 찾기"
-                      onChange={(event) =>
-                        patch({
-                          search: event.target.value,
-                          page: 0,
-                          detailOpen: false,
-                        })
-                      }
-                    />
-                  </label>
-                  <p className="frequent-list-count" role="status">
-                    {visibleRows.length.toLocaleString()}개 쟁점 · 같은 분류
-                    수준에서 문항 수 → 반복 회차 → 최근 출제 순
+              <div
+                className="frequent-scope-summary"
+                aria-label="현재 빈출 검색 범위"
+              >
+                <div>
+                  <strong>
+                    {subjectLabels[viewState.filter.subjectId] ?? "전체 과목"} ·{" "}
+                    {unitPath}
+                  </strong>
+                  <p>
+                    선택 단원에서 출제된 문항 기준입니다. 쟁점 자체에 붙은 단원
+                    분류와 구분합니다.
                   </p>
-                  {!pageRows.length && (
-                    <div className="frequent-empty">
-                      <h2>
-                        {search
-                          ? "검색한 제목이 없습니다"
-                          : "이 범위의 의미 확인 쟁점이 없습니다"}
-                      </h2>
-                      <p>
-                        {search
-                          ? "다른 쟁점명이나 별칭으로 검색하세요."
-                          : "과목·단원·시험 범위를 바꾸거나 데이터 상세를 확인하세요."}
-                      </p>
-                    </div>
-                  )}
-                  {pageGroups.map(({ subjectId, level, rows: groupRows }) => (
-                    <section
-                      className="frequent-level-group"
-                      key={`${subjectId}:${level}`}
-                      aria-label={`${subjectLabels[subjectId]} · ${classificationLabels[level]} 순위`}
-                    >
-                      <h2 className="frequent-level-heading">
-                        {subjectLabels[subjectId]} ·{" "}
-                        {classificationLabels[level]} 순위
-                      </h2>
-                      <ol className="frequent-topic-list">
-                        {groupRows.map((row) => (
-                          <li
-                            className={`frequent-topic-card${selected?.key === row.key ? " is-selected" : ""}`}
-                            key={row.key}
-                          >
-                            <h3>
-                              <span
-                                className="frequent-rank"
-                                aria-label={`${ranks.get(row.key)}위`}
-                              >
-                                {ranks.get(row.key)}
-                              </span>
-                              <button
-                                aria-pressed={selected?.key === row.key}
-                                onClick={() => selectRow(row, "questions")}
-                              >
-                                {row.title}
-                              </button>
-                            </h3>
-                            <RowMetrics
-                              row={row}
-                              wrong={wrongFor(row).length}
-                              unanswered={unansweredFor(row).length}
-                            />
-                            <p className="frequent-meta">
-                              최근 출제 {row.latest}
-                            </p>
-                            <div className="frequent-card-actions">
-                              <button
-                                onClick={() => selectRow(row, "questions")}
-                              >
-                                관련 기출 보기
-                              </button>
-                              <button
-                                className="primary"
-                                disabled={!!active || !row.related.length}
-                                onClick={() => practice(row.related)}
-                              >
-                                바로 풀기
-                              </button>
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    </section>
-                  ))}
-                  {pages > 1 && (
-                    <nav
-                      className="frequent-pagination"
-                      aria-label="쟁점 목록 페이지"
-                    >
-                      <button
-                        disabled={page === 0}
-                        onClick={() => {
-                          patch({ page: page - 1, listPaneScroll: 0 });
-                          if (listRef.current) listRef.current.scrollTop = 0;
-                          if (narrow)
-                            listRef.current?.scrollIntoView({ block: "start" });
-                        }}
-                      >
-                        이전
-                      </button>
-                      <span>
-                        {page + 1} / {pages}
-                      </span>
-                      <button
-                        disabled={page + 1 >= pages}
-                        onClick={() => {
-                          patch({ page: page + 1, listPaneScroll: 0 });
-                          if (listRef.current) listRef.current.scrollTop = 0;
-                          if (narrow)
-                            listRef.current?.scrollIntoView({ block: "start" });
-                        }}
-                      >
-                        다음
-                      </button>
-                    </nav>
+                  <p>
+                    검색 범위: 현재 과목·단원·시험 조건 · {visibleRows.length} /{" "}
+                    {rows.length}개 쟁점
+                    {search && ` · 검색어 “${viewState.search}”`}
+                  </p>
+                </div>
+                <div className="frequent-scope-actions">
+                  <button
+                    aria-expanded={unitNavigationOpen}
+                    aria-controls="frequent-unit-navigation"
+                    onClick={() =>
+                      patch({
+                        unitNavigationOpen: !unitNavigationOpen,
+                        detailOpen: false,
+                      })
+                    }
+                  >
+                    {unitNavigationOpen ? "목차 접기" : "단원 선택"}
+                  </button>
+                  {viewState.filter.unitId && (
+                    <button onClick={() => changeFilter({ unitId: "" })}>
+                      검색어 유지 · 과목 전체 단원으로 확대
+                    </button>
                   )}
                 </div>
-                <section
-                  className="frequent-detail"
-                  ref={detailRef}
-                  aria-label="선택한 쟁점의 관련 기출과 해설·출처"
-                >
-                  {selected ? (
-                    <>
-                      <button className="frequent-back" onClick={returnToList}>
-                        ← 쟁점 목록으로 돌아가기
-                      </button>
-                      <p className="frequent-eyebrow">
-                        {subjectLabels[selected.subjectId]} ·{" "}
-                        {classificationLabels[selected.classificationLevel]}{" "}
-                        순위 {ranks.get(selected.key)}위
-                      </p>
-                      <h2 tabIndex={-1} ref={detailHeadingRef}>
-                        {selected.title}
-                      </h2>
-                      <RowMetrics
-                        row={selected}
-                        wrong={wrongFor(selected).length}
-                        unanswered={unansweredFor(selected).length}
+              </div>
+              <div
+                className={`frequent-browser${unitNavigationOpen ? " has-unit-nav" : ""}`}
+              >
+                {unitNavigationOpen && (
+                  <aside
+                    id="frequent-unit-navigation"
+                    className="frequent-unit-navigation"
+                  >
+                    <FrequentUnitNavigation
+                      subjectId={viewState.filter.subjectId}
+                      selectedId={viewState.filter.unitId}
+                      expanded={viewState.expandedUnits}
+                      onExpand={(expandedUnits) => patch({ expandedUnits })}
+                      onSelect={(unitId) => {
+                        changeFilter(
+                          {
+                            unitId,
+                            subjectId:
+                              frequentUnitSubject(unitId) ||
+                              viewState.filter.subjectId,
+                          },
+                          compactUnits ? { unitNavigationOpen: false } : {},
+                        );
+                      }}
+                    />
+                  </aside>
+                )}
+                <div className="frequent-workspace">
+                  <div className="frequent-list-area" ref={listRef}>
+                    <label className="frequent-search">
+                      쟁점·별칭 검색
+                      <input
+                        type="search"
+                        value={viewState.search}
+                        placeholder="쟁점명 또는 별칭으로 찾기"
+                        onChange={(event) =>
+                          patch({
+                            search: event.target.value,
+                            page: 0,
+                            detailOpen: false,
+                          })
+                        }
                       />
-                      <p className="frequent-meta">
-                        최근 출제 {selected.latest}
-                        {` · 의미 확인 지문 ${selected.targets}개`}
-                        {selected.wholeQuestions > 0 &&
-                          ` · 문항 전체 연결 ${selected.wholeQuestions}개는 등장 지문 수에 포함하지 않습니다.`}
-                      </p>
-                      <div className="frequent-practice-actions">
-                        <button
-                          className="primary"
-                          disabled={!!active || !selected.related.length}
-                          onClick={() => practice(selected.related)}
-                        >
-                          관련 기출 {selected.questions}문항 풀기
-                        </button>
-                        <button
-                          disabled={!!active || !wrongFor(selected).length}
-                          onClick={() => practice(wrongFor(selected))}
-                        >
-                          오답만 {wrongFor(selected).length}문항 풀기
-                        </button>
-                      </div>
-                      <p className="frequent-meta">
-                        개인 오답은 현재 채점 버전의 최근 풀이 결과입니다. 다시
-                        풀어도 출제 수는 늘지 않습니다.
-                      </p>
-                      {active && (
-                        <p className="frequent-reading-notice">
-                          진행 중인 학습을 먼저 이어 풀거나 종료한 뒤 새 풀이를
-                          시작할 수 있습니다.{" "}
-                          <button onClick={onResume}>
-                            진행 중 학습 이어 풀기
-                          </button>
+                    </label>
+                    <p className="frequent-list-count" role="status">
+                      {visibleRows.length.toLocaleString()}개 쟁점 · 같은 분류
+                      수준에서 문항 수 → 반복 회차 → 최근 출제 순
+                    </p>
+                    {!pageRows.length && (
+                      <div className="frequent-empty">
+                        <h2>
+                          {search
+                            ? "검색한 제목이 없습니다"
+                            : "이 범위의 의미 확인 쟁점이 없습니다"}
+                        </h2>
+                        <p>
+                          {search
+                            ? "다른 쟁점명이나 별칭으로 검색하세요."
+                            : "과목·단원·시험 범위를 바꾸거나 데이터 상세를 확인하세요."}
                         </p>
-                      )}
-                      <div
-                        className="frequent-detail-buttons"
-                        role="group"
-                        aria-label="쟁점 상세 보기"
-                      >
-                        <button
-                          aria-pressed={viewState.mode === "questions"}
-                          onClick={() =>
-                            patch({ mode: "questions", detailScroll: 0 })
-                          }
-                        >
-                          관련 기출
-                        </button>
-                        <button
-                          aria-pressed={viewState.mode === "reading"}
-                          onClick={() =>
-                            patch({ mode: "reading", detailScroll: 0 })
-                          }
-                        >
-                          관련 해설·출처
-                        </button>
                       </div>
-                      {viewState.mode === "reading" ? (
-                        <ReadingPanel
-                          key={selected.key}
-                          row={selected}
-                          view={viewState.reading ?? emptyReadingView()}
-                          onChange={(reading) => patch({ reading })}
-                          onViewQuestion={openQuestion}
-                        />
-                      ) : (
-                        <ul className="frequent-related-list">
-                          {selected.related.map((question) => (
-                            <li key={question.id}>
-                              <div>
-                                <strong>{questionLabel(question)}</strong>
-                                {outcomes.get(sourceKey(question)) ===
-                                  "incorrect" && (
-                                  <span className="frequent-badge is-wrong">
-                                    개인 오답
-                                  </span>
-                                )}
-                                {!outcomes.has(sourceKey(question)) && (
-                                  <span className="frequent-badge">미풀이</span>
-                                )}
+                    )}
+                    {pageGroups.map(({ subjectId, level, rows: groupRows }) => (
+                      <section
+                        className="frequent-level-group"
+                        key={`${subjectId}:${level}`}
+                        aria-label={`${subjectLabels[subjectId]} · ${classificationLabels[level]} 순위`}
+                      >
+                        <h2 className="frequent-level-heading">
+                          {subjectLabels[subjectId]} ·{" "}
+                          {classificationLabels[level]} 순위
+                        </h2>
+                        <ol className="frequent-topic-list">
+                          {groupRows.map((row) => (
+                            <li
+                              className={`frequent-topic-card${selected?.key === row.key ? " is-selected" : ""}`}
+                              key={row.key}
+                            >
+                              <h3>
+                                <span
+                                  className="frequent-rank"
+                                  aria-label={`${ranks.get(row.key)}위`}
+                                >
+                                  {ranks.get(row.key)}
+                                </span>
+                                <button
+                                  aria-pressed={selected?.key === row.key}
+                                  onClick={() => selectRow(row, "questions")}
+                                >
+                                  {row.title}
+                                </button>
+                              </h3>
+                              <RowMetrics
+                                row={row}
+                                wrong={wrongFor(row).length}
+                                unanswered={unansweredFor(row).length}
+                              />
+                              <p className="frequent-meta">
+                                최근 출제 {row.latest}
+                              </p>
+                              <div className="frequent-card-actions">
+                                <button
+                                  onClick={() => selectRow(row, "questions")}
+                                >
+                                  관련 기출 보기
+                                </button>
+                                <button
+                                  className="primary"
+                                  disabled={!!active || !row.related.length}
+                                  onClick={() => practice(row.related)}
+                                >
+                                  바로 풀기
+                                </button>
                               </div>
-                              <button onClick={() => openQuestion(question.id)}>
-                                관련 원문 보기
-                              </button>
                             </li>
                           ))}
-                        </ul>
-                      )}
-                    </>
-                  ) : (
-                    <div className="frequent-detail-empty">
-                      <p className="frequent-eyebrow">
-                        쟁점 → 관련 기출 → 바로 풀기
-                      </p>
-                      <h2>확인할 쟁점을 선택하세요</h2>
-                      <p>
-                        관련 기출과 개인 오답을 모아 풀고, 같은 연결에 등록된
-                        원문·해설 문맥을 읽을 수 있습니다.
-                      </p>
-                    </div>
-                  )}
-                </section>
+                        </ol>
+                      </section>
+                    ))}
+                    {pages > 1 && (
+                      <nav
+                        className="frequent-pagination"
+                        aria-label="쟁점 목록 페이지"
+                      >
+                        <button
+                          disabled={page === 0}
+                          onClick={() => {
+                            patch({ page: page - 1, listPaneScroll: 0 });
+                            if (listRef.current) listRef.current.scrollTop = 0;
+                            if (narrow)
+                              listRef.current?.scrollIntoView({
+                                block: "start",
+                              });
+                          }}
+                        >
+                          이전
+                        </button>
+                        <span>
+                          {page + 1} / {pages}
+                        </span>
+                        <button
+                          disabled={page + 1 >= pages}
+                          onClick={() => {
+                            patch({ page: page + 1, listPaneScroll: 0 });
+                            if (listRef.current) listRef.current.scrollTop = 0;
+                            if (narrow)
+                              listRef.current?.scrollIntoView({
+                                block: "start",
+                              });
+                          }}
+                        >
+                          다음
+                        </button>
+                      </nav>
+                    )}
+                  </div>
+                  <section
+                    className="frequent-detail"
+                    ref={detailRef}
+                    aria-label="선택한 쟁점의 관련 기출과 해설·출처"
+                  >
+                    {selected ? (
+                      <>
+                        <button
+                          className="frequent-back"
+                          onClick={returnToList}
+                        >
+                          ← 쟁점 목록으로 돌아가기
+                        </button>
+                        <p className="frequent-eyebrow">
+                          {subjectLabels[selected.subjectId]} ·{" "}
+                          {classificationLabels[selected.classificationLevel]}{" "}
+                          순위 {ranks.get(selected.key)}위
+                        </p>
+                        <h2 tabIndex={-1} ref={detailHeadingRef}>
+                          {selected.title}
+                        </h2>
+                        <p className="frequent-meta">
+                          쟁점에 등록된 학습 단원:{" "}
+                          {selected.studyUnitCodes.length
+                            ? selected.studyUnitCodes
+                                .map(
+                                  (code) =>
+                                    units.find((unit) => unit.code === code)
+                                      ?.title ?? code,
+                                )
+                                .join(" · ")
+                            : "미지정"}
+                        </p>
+                        <RowMetrics
+                          row={selected}
+                          wrong={wrongFor(selected).length}
+                          unanswered={unansweredFor(selected).length}
+                        />
+                        <p className="frequent-meta">
+                          최근 출제 {selected.latest}
+                          {` · 의미 확인 지문 ${selected.targets}개`}
+                          {selected.wholeQuestions > 0 &&
+                            ` · 문항 전체 연결 ${selected.wholeQuestions}개는 등장 지문 수에 포함하지 않습니다.`}
+                        </p>
+                        <div className="frequent-practice-actions">
+                          <button
+                            className="primary"
+                            disabled={!!active || !selected.related.length}
+                            onClick={() => practice(selected.related)}
+                          >
+                            관련 기출 {selected.questions}문항 풀기
+                          </button>
+                          <button
+                            disabled={!!active || !wrongFor(selected).length}
+                            onClick={() => practice(wrongFor(selected))}
+                          >
+                            오답만 {wrongFor(selected).length}문항 풀기
+                          </button>
+                        </div>
+                        <p className="frequent-meta">
+                          개인 오답은 현재 채점 버전의 최근 풀이 결과입니다.
+                          다시 풀어도 출제 수는 늘지 않습니다.
+                        </p>
+                        {active && (
+                          <p className="frequent-reading-notice">
+                            진행 중인 학습을 먼저 이어 풀거나 종료한 뒤 새
+                            풀이를 시작할 수 있습니다.{" "}
+                            <button onClick={onResume}>
+                              진행 중 학습 이어 풀기
+                            </button>
+                          </p>
+                        )}
+                        <div
+                          className="frequent-detail-buttons"
+                          role="group"
+                          aria-label="쟁점 상세 보기"
+                        >
+                          <button
+                            aria-pressed={viewState.mode === "questions"}
+                            onClick={() =>
+                              patch({ mode: "questions", detailScroll: 0 })
+                            }
+                          >
+                            관련 기출
+                          </button>
+                          <button
+                            aria-pressed={viewState.mode === "reading"}
+                            onClick={() =>
+                              patch({ mode: "reading", detailScroll: 0 })
+                            }
+                          >
+                            관련 해설·출처
+                          </button>
+                        </div>
+                        {viewState.mode === "reading" ? (
+                          <ReadingPanel
+                            key={selected.key}
+                            row={selected}
+                            view={viewState.reading ?? emptyReadingView()}
+                            onChange={(reading) => patch({ reading })}
+                            onViewQuestion={openQuestion}
+                          />
+                        ) : (
+                          <ul className="frequent-related-list">
+                            {selected.related.map((question) => (
+                              <li key={question.id}>
+                                <div>
+                                  <strong>{questionLabel(question)}</strong>
+                                  {outcomes.get(sourceKey(question)) ===
+                                    "incorrect" && (
+                                    <span className="frequent-badge is-wrong">
+                                      개인 오답
+                                    </span>
+                                  )}
+                                  {!outcomes.has(sourceKey(question)) && (
+                                    <span className="frequent-badge">
+                                      미풀이
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  onClick={() => openQuestion(question.id)}
+                                >
+                                  관련 원문 보기
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    ) : (
+                      <div className="frequent-detail-empty">
+                        <p className="frequent-eyebrow">
+                          쟁점 → 관련 기출 → 바로 풀기
+                        </p>
+                        <h2>확인할 쟁점을 선택하세요</h2>
+                        <p>
+                          관련 기출과 개인 오답을 모아 풀고, 같은 연결에 등록된
+                          원문·해설 문맥을 읽을 수 있습니다.
+                        </p>
+                      </div>
+                    )}
+                  </section>
+                </div>
               </div>
             </>
           )}
