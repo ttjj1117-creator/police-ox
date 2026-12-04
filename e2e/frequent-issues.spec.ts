@@ -370,11 +370,9 @@ test("문항 전체 의미 연결은 지문을 늘리지 않고 사람이 읽을
   await detail
     .getByRole("button", { name: "관련 해설·출처", exact: true })
     .click();
-  const whole = detail
-    .locator(".frequent-variants > li")
-    .filter({
-      hasText: "도형 문제 전체의 표시를 확인한 합성 의미 연결입니다.",
-    });
+  const whole = detail.locator(".frequent-variants > li").filter({
+    hasText: "도형 문제 전체의 표시를 확인한 합성 의미 연결입니다.",
+  });
   await expect(whole).toContainText("문항 전체 연결입니다.");
   await expect(whole.locator("blockquote")).toHaveCount(0);
 });
@@ -746,5 +744,101 @@ test("태블릿 가로·세로에서 선택 범위와 읽기 자료가 가로로
       ),
       fullPage: true,
     });
+  }
+});
+
+test("목차·띄어쓰기 검색·과목 전체 확대와 풀이 후 복귀를 함께 유지한다", async ({
+  page,
+}, testInfo) => {
+  await setup(page, 26, true);
+  await page
+    .getByLabel("쟁점·별칭 검색", { exact: true })
+    .fill("도 형 별 칭 26");
+  await expect(page.locator(".frequent-topic-card")).toHaveCount(1);
+  await page.getByLabel("기존 단원", { exact: true }).selectOption("CONST-01");
+  await expect(page.getByLabel("현재 빈출 검색 범위")).toContainText(
+    "1 / 26개",
+  );
+  await page
+    .getByRole("button", {
+      name: "검색어 유지 · 과목 전체 단원으로 확대",
+      exact: true,
+    })
+    .click();
+  await expect(page.getByLabel("쟁점·별칭 검색", { exact: true })).toHaveValue(
+    "도 형 별 칭 26",
+  );
+  await expect(page.getByLabel("기존 단원", { exact: true })).toHaveValue("");
+  const tree = page.getByRole("navigation", {
+    name: "빈출 기본서 목차",
+    exact: true,
+  });
+  if (!(await tree.isVisible()))
+    await page.getByRole("button", { name: "단원 선택", exact: true }).click();
+  await expect(tree).toBeVisible();
+  const branch = tree.locator("details").first();
+  await branch.locator("summary").first().click();
+  await expect(branch).toHaveAttribute("open", "");
+  await tree
+    .getByRole("button", { name: "기본서 단원 미지정", exact: true })
+    .click();
+  await expect(page.locator(".frequent-topic-card")).toHaveCount(1);
+  await expect(page.getByLabel("현재 빈출 검색 범위")).toContainText(
+    "기본서 단원 미지정",
+  );
+  await page
+    .locator(".frequent-topic-card")
+    .getByRole("button", { name: "바로 풀기", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "빈출 쟁점", exact: true }),
+  ).not.toBeVisible();
+  await page.getByRole("button", { name: "1번 선택", exact: true }).click();
+  await page.getByRole("button", { name: "답 제출", exact: true }).click();
+  await page.getByRole("button", { name: "메뉴", exact: true }).click();
+  await page.getByRole("button", { name: "학습 종료", exact: true }).click();
+  await page
+    .getByRole("button", { name: "학습 종료 확정", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "빈출 쟁점으로 돌아가기", exact: true })
+    .click();
+  await expect(page.getByLabel("쟁점·별칭 검색", { exact: true })).toHaveValue(
+    "도 형 별 칭 26",
+  );
+  await expect(page.getByLabel("현재 빈출 검색 범위")).toContainText(
+    "기본서 단원 미지정",
+  );
+  for (const width of [1440, 1280, 800, 565, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator(".frequent-issues").evaluate((el) => {
+      (el as HTMLElement).style.fontSize = "34px";
+    });
+    const nav = page.getByRole("navigation", {
+      name: "빈출 기본서 목차",
+      exact: true,
+    });
+    if (!(await nav.isVisible()))
+      await page
+        .getByRole("button", { name: "단원 선택", exact: true })
+        .click();
+    await expect(nav).toBeVisible();
+    await expect(nav).toHaveCSS("display", "block");
+    if (width >= 1280) {
+      const box = (await nav.boundingBox())!;
+      const list = (await page.locator(".frequent-list-area").boundingBox())!;
+      expect(list.x).toBeGreaterThanOrEqual(box.x + box.width);
+      expect(list.width).toBeGreaterThan(500);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: testInfo.outputPath(`unit-search-${width}-large.png`),
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "목차 접기", exact: true }).click();
   }
 });

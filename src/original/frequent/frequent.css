@@ -80,6 +80,10 @@
   justify-content: space-between;
   align-items: end;
   gap: 18px;
+  flex-wrap: wrap;
+}
+.frequent-heading > div {
+  flex: 1 0 12em;
 }
 .frequent-heading > p {
   max-width: 23em;
@@ -252,7 +256,8 @@
   margin: 12px 0 9px;
 }
 .frequent-back {
-  display: none;
+  display: inline-flex;
+  margin-bottom: 16px;
 }
 .frequent-list-count {
   font-size: 0.82em;
@@ -664,5 +669,121 @@
   }
   .frequent-detail > h2 {
     font-size: 1.22em;
+  }
+}
+
+/* Unit navigation scopes the existing question counts, never the topic metadata. */
+.frequent-scope-summary {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px;
+  margin: 12px 0;
+  background: #eef4eb;
+  border: 1px solid #d6e0d3;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.frequent-scope-summary p {
+  margin: 5px 0 0;
+  font-size: 0.82em;
+}
+.frequent-scope-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.frequent-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-width: 0;
+}
+.frequent-browser.has-unit-nav {
+  grid-template-columns: minmax(190px, 240px) minmax(0, 1fr);
+}
+.frequent-unit-navigation {
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  position: sticky;
+  top: 16px;
+  scrollbar-gutter: stable;
+}
+.frequent-unit-tree {
+  display: block;
+  padding: 12px;
+  border: 1px solid #d6dfd0;
+  border-radius: 10px;
+  background: #f8faf5;
+  overflow-wrap: anywhere;
+}
+@container frequent (max-width: 600px) {
+  .frequent-row-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .frequent-row-metrics > div:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+.frequent-unit-tree ul {
+  list-style: none;
+  padding: 0 0 0 12px;
+  margin: 6px 0;
+  border-left: 1px solid #d6dfd0;
+}
+.frequent-unit-tree > ul {
+  padding-left: 0;
+  border: 0;
+}
+.frequent-unit-tree li {
+  margin: 5px 0;
+}
+.frequent-unit-tree summary {
+  cursor: pointer;
+  padding: 8px 0;
+  min-height: 46px;
+  font-size: 0.88em;
+}
+.frequent-unit-tree button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-size: 0.86em;
+  margin: 5px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.frequent-unit-tree button[aria-current="true"] {
+  background: #e0eddc;
+  border-color: #48775f;
+  font-weight: 750;
+}
+.frequent-issues:not(.is-detail-open) .frequent-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+.frequent-issues:not(.is-detail-open) .frequent-detail {
+  display: none;
+}
+@container frequent (max-width:850px) {
+  .frequent-browser.has-unit-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .frequent-unit-navigation {
+    position: static;
+    max-height: 55dvh;
+  }
+}
+@container frequent (max-width:850px) {
+  .is-detail-open .frequent-scope-summary {
+    display: none;
+  }
+  .frequent-scope-actions,
+  .frequent-scope-actions button {
+    width: 100%;
   }
 }
