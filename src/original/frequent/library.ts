@@ -22,6 +22,7 @@ const sharedFingerprints: readonly string[] = [
   "2b098752b4a7a20ad86c42c3b39a96453d74a32e6b65a81f112ffc8c6c42547e",
   "c7ab680df0bc76e8d466c277f9768979bafc5ec5dd22b9d286552edd944b2242",
   "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78",
+  "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
 ];
 type Guard = () => void | Promise<void>;
 const checked = new WeakSet<FrequentIssuesPackage>();
