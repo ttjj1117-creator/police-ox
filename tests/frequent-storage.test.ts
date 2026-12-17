@@ -93,6 +93,74 @@ function reviewedFixture(
     canonicalLearningTopics: [],
   });
 }
+
+async function repairFixture(factory = new IDBFactory()) {
+  const before = reviewedFixture(7), after = structuredClone(before);
+  after.handoffRevision = 8;
+  after.inputPackages.questions.packageVersion++;
+  after.inputPackages.legacy.packageId += "_binding";
+  after.inputPackages.instructor.packageId += "_binding";
+  after.questionIndex[0].questionRevision++;
+  after.questionIndex[0].questionFingerprint = "b".repeat(64);
+  const pair = { before: await frequentIssuesFingerprint(before), after: await frequentIssuesFingerprint(after) };
+  const repo = new FrequentIssuesRepository(factory, "binding-repair-test", vi.fn(), [pair]);
+  repositories.push(repo);
+  return { before, after, pair, repo, factory };
+}
+
+it("repairs only a pinned unchanged claimed import, archives it, and ignores old cloud/local replays", async () => {
+  const { before, after, pair, repo, factory } = await repairFixture();
+  await repo.merge("local", "real", before);
+  await repo.migrateLocal(owner);
+  await repo.mark(owner, "received", "TEST_ONLY_old_private_manifest");
+  expect(await repo.shouldReceiveShared(owner, await repo.read(owner, "real"))).toBe(true);
+  expect(await repo.receiveShared(owner, after, () => {})).toBe(true);
+  expect((await repo.read(owner, "real")).handoff).toEqual(after);
+  expect((await repo.read("local", "real")).handoff).toEqual(before);
+  expect((await repo.read(other, "real")).handoff).toBeNull();
+  expect(await repo.merge(owner, "real", before)).toBe(false);
+  expect(await repo.migrateLocal(owner)).toBe(false);
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open("binding-repair-test", 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const archived = await new Promise<any>((resolve, reject) => {
+    const request = db.transaction("collections").objectStore("collections")
+      .get(JSON.stringify([owner, "real", "binding-repair", pair.before]));
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  db.close();
+  expect(archived.handoff).toEqual(before);
+  expect((await repo.read(owner, "real")).handoff).toEqual(after);
+});
+
+it("keeps an edited personal import outside a pinned binding repair", async () => {
+  const { before, after, repo } = await repairFixture();
+  before.questionIndex[0].eligible = false;
+  await repo.merge("local", "real", before);
+  await repo.migrateLocal(owner);
+  const saved = await repo.read(owner, "real");
+  expect(await repo.shouldReceiveShared(owner, saved)).toBe(false);
+  expect(await repo.receiveShared(owner, after, () => {})).toBe(false);
+  expect(await repo.read(owner, "real")).toEqual(saved);
+});
+
+it("rechecks concurrent personal changes before committing a pinned binding repair", async () => {
+  const { before, after, repo, factory } = await repairFixture();
+  const another = new FrequentIssuesRepository(factory, "binding-repair-test", vi.fn(), []);
+  repositories.push(another);
+  await repo.merge(owner, "real", before);
+  const personal = structuredClone(before);
+  personal.handoffRevision = 9;
+  personal.questionIndex[0].eligible = false;
+  let checks = 0;
+  expect(await repo.receiveShared(owner, after, async () => {
+    if (++checks === 2) await another.merge(owner, "real", personal);
+  })).toBe(false);
+  expect((await repo.read(owner, "real")).handoff).toEqual(personal);
+});
 function transport(values: unknown[] = []) {
   const paths = values.map(
     (_, index) =>
@@ -352,14 +420,14 @@ function sharedRefreshFixtures() {
   const previous = fixture(),
     refreshed = fixture(),
     rev6 = reviewedFixture(6),
-    reviewed = reviewedFixture(7);
+    reviewed = reviewedFixture(8);
   refreshed.questionIndex[0].eligible = false;
   const previousFingerprint =
       "2b098752b4a7a20ad86c42c3b39a96453d74a32e6b65a81f112ffc8c6c42547e",
     refreshedFingerprint =
       "c7ab680df0bc76e8d466c277f9768979bafc5ec5dd22b9d286552edd944b2242",
     reviewedFingerprint =
-      "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028";
+      "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d";
   const rev6Fingerprint = "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78";
   const fingerprints = new Map([
     [canonicalExplanationValue(previous), previousFingerprint],
@@ -467,7 +535,7 @@ it("retries a reviewed shared release after failed, missing, stale, empty or una
     .mockResolvedValueOnce(previous)
     .mockResolvedValueOnce(refreshed)
     .mockResolvedValueOnce(blank)
-    .mockResolvedValueOnce(reviewedFixture(8))
+    .mockResolvedValueOnce(reviewedFixture(9))
     .mockResolvedValueOnce(reviewed);
   const options = { repository: repo, transport: remote.value, shared: true };
   await expect(
@@ -774,6 +842,8 @@ it("checks the scope after awaited fingerprint hashing before uploading a local 
   const repo = repository(),
     remote = transport();
   await repo.merge(owner, "real", fixture());
+  // Force a cold persisted read; the initial import now caches its repair-check digest.
+  await repo.close();
   let current = true;
   const original = crypto.subtle.digest.bind(crypto.subtle);
   vi.spyOn(crypto.subtle, "digest").mockImplementation(

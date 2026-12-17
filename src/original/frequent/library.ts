@@ -23,7 +23,15 @@ const sharedFingerprints: readonly string[] = [
   "c7ab680df0bc76e8d466c277f9768979bafc5ec5dd22b9d286552edd944b2242",
   "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78",
   "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
+  "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d",
 ];
+type BindingRepair = Readonly<{ before: string; after: string }>;
+// Exact reviewed metadata-only rebinding. Unrecognized or edited imports retain
+// their normal protection; the original recognized snapshot is archived atomically.
+const approvedBindingRepairs: readonly BindingRepair[] = [{
+  before: "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
+  after: "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d",
+}];
 type Guard = () => void | Promise<void>;
 const checked = new WeakSet<FrequentIssuesPackage>();
 const fingerprints = new WeakMap<FrequentIssuesPackage, Promise<string>>();
@@ -140,6 +148,7 @@ export class FrequentIssuesRepository {
     private readonly factory?: IDBFactory,
     private readonly name = "police-original-frequent-issues",
     private readonly onChanged: () => void = () => notifyExplanationChange(),
+    private readonly bindingRepairs: readonly BindingRepair[] = approvedBindingRepairs,
   ) {}
   private db(): Promise<IDBDatabase> {
     return (this.opening ??= new Promise((resolve, reject) => {
@@ -249,6 +258,8 @@ export class FrequentIssuesRepository {
     library: FrequentIssuesLibrary,
   ): Promise<boolean> {
     if (!library.handoff) return true;
+    const fingerprint = await frequentIssuesFingerprint(library.handoff);
+    if (this.bindingRepairs.some((pair) => pair.before === fingerprint)) return true;
     if ((await supersededSharedRelease(library)) < 0) return false;
     // A claimed, locally imported handoff remains under the personal merge policy.
     return (await this.raw(owner, "real")).claim !== owner;
@@ -261,6 +272,7 @@ export class FrequentIssuesRepository {
     guard?: Guard,
     claim?: string,
     source?: { value: unknown; claim: unknown },
+    archive?: { key: string; value: unknown },
   ): Promise<void> {
     const db = await this.db();
     await guard?.();
@@ -285,6 +297,7 @@ export class FrequentIssuesRepository {
           transaction.abort();
           return;
         }
+        if (archive) store.put(archive.value, archive.key);
         store.put(next, keyOf(owner, namespace));
         if (claim) store.put(claim, claimKey);
       };
@@ -333,12 +346,25 @@ export class FrequentIssuesRepository {
     const sharedRelease = sharedFingerprint
       ? sharedFingerprints.indexOf(sharedFingerprint)
       : -1;
+    const incomingFingerprint = sharedFingerprint ?? await frequentIssuesFingerprint(incoming);
     for (let retry = 0; retry < 3; retry++) {
       await guard?.();
       const before = await this.raw(owner, namespace);
       const current = this.parse(owner, namespace, before.value);
+      const currentFingerprint = current.handoff
+        ? await frequentIssuesFingerprint(current.handoff) : null;
+      if (this.bindingRepairs.some((pair) => pair.after === currentFingerprint && pair.before === incomingFingerprint))
+        return false;
+      const repair = namespace === "real" && this.bindingRepairs.some(
+        (pair) => pair.before === currentFingerprint && pair.after === incomingFingerprint,
+      );
+      const archive = repair ? {
+        key: JSON.stringify([owner, namespace, "binding-repair", currentFingerprint]),
+        value: before.value,
+      } : undefined;
       let handoff: FrequentIssuesPackage | null;
-      if (shared && current.handoff) {
+      if (repair) handoff = incoming;
+      else if (shared && current.handoff) {
         // Recheck under compare-and-swap. A concurrent personal import wins.
         const installedRelease = await supersededSharedRelease(current);
         if (
@@ -365,7 +391,7 @@ export class FrequentIssuesRepository {
         published,
       };
       try {
-        await this.write(owner, namespace, before, next, guard);
+        await this.write(owner, namespace, before, next, guard, undefined, undefined, archive);
         this.validated.set(keyOf(owner, namespace), {
           generation: next.generation,
           handoff,
@@ -394,6 +420,12 @@ export class FrequentIssuesRepository {
       const local = this.parse("local", "real", source.value);
       if (!local.handoff) return false;
       const current = this.parse(owner, "real", before.value);
+      if (current.handoff) {
+        const currentFingerprint = await frequentIssuesFingerprint(current.handoff),
+          localFingerprint = await frequentIssuesFingerprint(local.handoff);
+        if (this.bindingRepairs.some((pair) => pair.after === currentFingerprint && pair.before === localFingerprint))
+          return false;
+      }
       const handoff = mergeFrequentIssuesPackages(
         current.handoff,
         local.handoff,
