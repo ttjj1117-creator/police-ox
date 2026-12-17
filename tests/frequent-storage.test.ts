@@ -420,14 +420,14 @@ function sharedRefreshFixtures() {
   const previous = fixture(),
     refreshed = fixture(),
     rev6 = reviewedFixture(6),
-    reviewed = reviewedFixture(8);
+    reviewed = reviewedFixture(9);
   refreshed.questionIndex[0].eligible = false;
   const previousFingerprint =
       "2b098752b4a7a20ad86c42c3b39a96453d74a32e6b65a81f112ffc8c6c42547e",
     refreshedFingerprint =
       "c7ab680df0bc76e8d466c277f9768979bafc5ec5dd22b9d286552edd944b2242",
     reviewedFingerprint =
-      "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d";
+      "89d0bc9aef671b5163e7a1d757362a0dc633882acc1ce307db57b85ad82c0bbc";
   const rev6Fingerprint = "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78";
   const fingerprints = new Map([
     [canonicalExplanationValue(previous), previousFingerprint],
@@ -535,7 +535,7 @@ it("retries a reviewed shared release after failed, missing, stale, empty or una
     .mockResolvedValueOnce(previous)
     .mockResolvedValueOnce(refreshed)
     .mockResolvedValueOnce(blank)
-    .mockResolvedValueOnce(reviewedFixture(9))
+    .mockResolvedValueOnce(reviewedFixture(10))
     .mockResolvedValueOnce(reviewed);
   const options = { repository: repo, transport: remote.value, shared: true };
   await expect(

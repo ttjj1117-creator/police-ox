@@ -10,6 +10,7 @@ import { queueChanges, type AccountSnapshot } from "./local";
 // No question, explanation, credential, or study record is bundled in this list.
 export const approvedLieutenantReleases: readonly string[] = [
   "60812fcbef36f21761b6036b5a18dcbfb0878350310c2f46664f3175d15cdf82",
+  "da3c934787389fa776a503b7a191aafec7f5d76b5347cd10ab11383c868ed9c5",
 ];
 
 export function canCheckSharedAddition(

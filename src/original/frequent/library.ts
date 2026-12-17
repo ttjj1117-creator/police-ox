@@ -24,6 +24,7 @@ const sharedFingerprints: readonly string[] = [
   "0999364087a0b7f8d6d295b5063311277ed3bb5914681f65fff00defceaf1a78",
   "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
   "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d",
+  "89d0bc9aef671b5163e7a1d757362a0dc633882acc1ce307db57b85ad82c0bbc",
 ];
 type BindingRepair = Readonly<{ before: string; after: string }>;
 // Exact reviewed metadata-only rebinding. Unrecognized or edited imports retain
@@ -31,6 +32,12 @@ type BindingRepair = Readonly<{ before: string; after: string }>;
 const approvedBindingRepairs: readonly BindingRepair[] = [{
   before: "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
   after: "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d",
+}, {
+  before: "08b44abfd479912e2495e00f5d23cb942bd7fe693c224ae795d7556dd1f9d028",
+  after: "89d0bc9aef671b5163e7a1d757362a0dc633882acc1ce307db57b85ad82c0bbc",
+}, {
+  before: "2b38b01bc62e101c1a858046002bfa67bcde28903ecc1d3189aa746f3560cb0d",
+  after: "89d0bc9aef671b5163e7a1d757362a0dc633882acc1ce307db57b85ad82c0bbc",
 }];
 type Guard = () => void | Promise<void>;
 const checked = new WeakSet<FrequentIssuesPackage>();
