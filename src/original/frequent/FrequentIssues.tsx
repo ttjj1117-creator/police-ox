@@ -1,3 +1,4 @@
+import { examSourceLabel } from "../exam-source";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Namespace, Question } from "../model";
 import { activeSession, type OriginalState } from "../engine";
@@ -142,7 +143,7 @@ const classificationLabels = {
 };
 
 function questionLabel(question: Question) {
-  return `${question.source.examName} · ${subjectLabels[question.subjectId] ?? question.subjectId} · ${question.source.year}년 ${question.source.round}차 ${question.source.questionNumber}번`;
+  return `${question.source.examName} · ${subjectLabels[question.subjectId] ?? question.subjectId} · ${examSourceLabel(question)} · ${question.source.questionNumber}번`;
 }
 
 function targetLabel(selector: TargetSelector | null) {
@@ -1002,7 +1003,7 @@ export function FrequentIssues({
                           : "시연"
                       : field === "year"
                         ? `${value}년`
-                        : `${value}차`}
+                        : `${value}${viewState.filter.examCode === "lieut" ? "기" : "차"}`}
                   </option>
                 ))}
               </select>

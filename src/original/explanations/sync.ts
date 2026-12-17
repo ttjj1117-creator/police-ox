@@ -492,7 +492,11 @@ export class ExplanationSyncRepository {
     }
     return false;
   }
-  async seedShared(owner: string, incoming: ExplanationBundle, guard: () => Promise<void>) {
+  async seedShared(
+    owner: string,
+    incoming: ExplanationBundle,
+    guard: () => Promise<void>,
+  ) {
     const checked = await parseExplanationBundle(incoming);
     if (!checked.legacy.length && !checked.instructor.length) return;
     const fingerprint = await explanationBundleFingerprint(checked);
@@ -511,7 +515,64 @@ export class ExplanationSyncRepository {
         this.changed(owner);
         return;
       } catch (error) {
-        if (retry === 2 || !(error instanceof Error) || !/다른 창/.test(error.message))
+        if (
+          retry === 2 ||
+          !(error instanceof Error) ||
+          !/다른 창/.test(error.message)
+        )
+          throw error;
+      }
+    }
+  }
+  /** Immutable shared additions. Existing package identities may never be replaced. */
+  async appendShared(
+    owner: string,
+    incoming: ExplanationBundle,
+    guard: () => Promise<void>,
+  ) {
+    const checked = await parseExplanationBundle(incoming);
+    for (let retry = 0; retry < 3; retry++) {
+      const before = await this.raw(owner),
+        existing = await this.cachedBundle(owner, before);
+      for (const kind of ["legacy", "instructor"] as const)
+        for (const p of checked[kind]) {
+          const prior = existing[kind].find(
+            (old) => old.packageId === p.packageId,
+          );
+          if (
+            prior &&
+            canonicalExplanationValue(prior) !== canonicalExplanationValue(p)
+          )
+            throw Error(
+              "개인 해설 패키지와 정정 자료가 충돌합니다. 기존 자료를 보존합니다.",
+            );
+        }
+      const next = mergeExplanationBundles(existing, checked);
+      if (
+        canonicalExplanationValue(next) === canonicalExplanationValue(existing)
+      )
+        return;
+      const metadata = this.metadata(before);
+      metadata.generation++;
+      // Only suppress upload when there was no unpublished personal library.
+      if (
+        (!existing.legacy.length && !existing.instructor.length) ||
+        metadata.published.includes(
+          await explanationBundleFingerprint(existing),
+        )
+      )
+        metadata.published.push(await explanationBundleFingerprint(next));
+      await guard();
+      try {
+        await this.write(owner, before, next, metadata);
+        this.changed(owner);
+        return;
+      } catch (error) {
+        if (
+          retry === 2 ||
+          !(error instanceof Error) ||
+          !/다른 창/.test(error.message)
+        )
           throw error;
       }
     }

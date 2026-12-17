@@ -15,6 +15,7 @@ export interface SyncLocal {
   lastSuccess: string | null;
   failures: Record<string, string>;
   sharedLibraryRelease?: string;
+  sharedCorrectionRelease?: string;
 }
 export const accountStateKey = (id: string) => `original:real:user:${id}`;
 export const syncMetaKey = (id: string) => `sync:real:user:${id}`;

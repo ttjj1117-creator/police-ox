@@ -284,8 +284,11 @@ export function ReportReview({
         return (
           <section key={report.questionId} className="original-report-entry">
             <h2>
+              {report.questionId.startsWith("lieut_")
+                ? "경위 공채 일반 · "
+                : ""}
               {subjectLabels[report.subjectId]} · {report.source.year}년{" "}
-              {report.source.round}차 · 원문 {report.source.questionNumber}번
+              {report.questionId.startsWith("lieut_") ? `회차 ${report.source.round}` : `${report.source.round}차`} · 원문 {report.source.questionNumber}번
             </h2>
             <p className="original-muted">
               {reportKinds[report.kind]} ·{" "}

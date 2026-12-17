@@ -12,6 +12,7 @@ import {
   sortUnitStats,
 } from "./review-analytics";
 import { subjectLabels } from "./validation";
+import { examLabels } from "./exam-source";
 import {
   LearningBar,
   LearningLegend,
@@ -70,14 +71,21 @@ export function LearningStatus({
 }: LearningStatusProps) {
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
   const [rowSort, setRowSort] = useState<RowSort>("registry");
+  const hasLieutenant = availableQuestions.some(
+    (q) => q.source.examCode === "lieut",
+  );
+  const examQuestions = availableQuestions.filter(
+    (q) =>
+      q.source.examCode === "demo" ||
+      scope.examCode === "all" ||
+      q.source.examCode === (scope.examCode || "po"),
+  );
   const yearValues = [
-    ...new Set(
-      availableQuestions.map((question) => String(question.source.year)),
-    ),
+    ...new Set(examQuestions.map((question) => String(question.source.year))),
   ].sort((a, b) => Number(b) - Number(a));
   const roundValues = [
     ...new Set(
-      availableQuestions
+      examQuestions
         .filter(
           (question) =>
             !scope.year || String(question.source.year) === scope.year,
@@ -136,6 +144,30 @@ export function LearningStatus({
           <span className="learning-filter-note">시험 연도·회차 기준</span>
         </div>
         <div className="learning-query-fields">
+          {hasLieutenant && (
+            <label className="original-field">
+              현황 시험 종류
+              <select
+                aria-label="현황 시험 종류"
+                disabled={busy}
+                value={scope.examCode || "po"}
+                onChange={(e) =>
+                  onScopeChange({
+                    ...scope,
+                    examCode: e.target.value,
+                    year: "",
+                    round: "",
+                  })
+                }
+              >
+                {["po", "lieut", "all"].map((code) => (
+                  <option key={code} value={code}>
+                    {examLabels[code]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="original-field">
             현황 과목
             <select
@@ -187,7 +219,7 @@ export function LearningStatus({
               <option value="">전체 회차</option>
               {roundValues.map((round) => (
                 <option key={round} value={round}>
-                  {round}차
+                  {scope.examCode === "lieut" ? `${round}기` : `${round}차`}
                 </option>
               ))}
               {scope.round && !roundValues.includes(scope.round) && (

@@ -3,6 +3,7 @@ import { activeSession, responseResult } from "../engine";
 import type { OriginalData, Question } from "../model";
 import { canonical } from "../../domain/schema";
 import { referencedAssets } from "../validation";
+import { isWhitespaceOnlyQuestionRevision } from "../whitespace";
 import type {
   ApplyResult,
   AttemptOrder,
@@ -62,7 +63,8 @@ export function mergeMigrationBank(
       old &&
       (q.gradingRevision < old.gradingRevision ||
         (grading(q) !== grading(old) &&
-          q.gradingRevision <= old.gradingRevision))
+          q.gradingRevision <= old.gradingRevision &&
+          !isWhitespaceOnlyQuestionRevision(old, q)))
     )
       throw new Error(`기존 기록 연결: gradingRevision 충돌 ${q.id}`);
     questions.set(q.id, structuredClone(q));
@@ -381,7 +383,8 @@ function applyBank(
       old &&
       (q.gradingRevision < old.gradingRevision ||
         (grading(q) !== grading(old) &&
-          q.gradingRevision <= old.gradingRevision))
+          q.gradingRevision <= old.gradingRevision &&
+          !isWhitespaceOnlyQuestionRevision(old, q)))
     )
       throw new Error(
         `채점 버전이 역행하거나 본문·정답 변경의 gradingRevision이 누락되었습니다: ${q.id}`,

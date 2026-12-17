@@ -2,6 +2,7 @@ import type { Asset, Namespace, OriginalData, Question } from "./model";
 import { demoData, emptyData } from "./demo";
 import { areas, isEligible, profile, units } from "./validation";
 import { bookTaxonomies } from "../data/book-taxonomies";
+import { matchesExamSelection } from "./exam-source";
 
 export type Response = 1 | 2 | 3 | 4 | "unknown" | null;
 export type Mode = "study" | "round" | "exam";
@@ -90,11 +91,10 @@ export function selectQuestions(state: OriginalState, namespace: Namespace, sele
   const candidates = state.data.questions.filter((q) => {
     if (removed.has(q.id)) return false;
     if (!isEligible(q, namespace) || !subjectOrder.includes(q.subjectId)) return false;
-    if (namespace === "real" && q.source.examCode !== "po") return false;
+    if (!matchesExamSelection(q, namespace, selection.examCode)) return false;
     if (selection.subjectId && q.subjectId !== selection.subjectId) return false;
     if (selection.year && String(q.source.year) !== selection.year) return false;
     if (selection.round && q.source.round !== selection.round) return false;
-    if (selection.examCode && q.source.examCode !== selection.examCode) return false;
     const c = q.classification;
     if (selectedUnits.size) {
       if (c?.studyStatus !== "confirmed") return false;
@@ -136,6 +136,7 @@ export function startSession(state: OriginalState, namespace: Namespace, selecti
   if (mode === "round" && (!selection.subjectId || !selection.year || !selection.round)) throw new Error("회차별 풀이는 과목·연도·회차를 선택하세요.");
   let questions: Question[];
   if (mode === "exam") {
+    if (namespace === "real" && selection.examCode && selection.examCode !== "po") throw Error("100문항 모의고사는 순경 공채 범위에서 시작하세요.");
     const allocation = examAvailability(state, namespace, selection);
     if (allocation.some((a) => a.shortage)) throw new Error("영역별 문항이 부족하여 모의고사를 시작할 수 없습니다.");
     questions = allocation.flatMap((area) => shuffled(area.candidates).slice(0, area.targetQuestions));
@@ -150,7 +151,10 @@ export function startSession(state: OriginalState, namespace: Namespace, selecti
       : selectQuestions(state, namespace, mode === "round" ? { ...selection, order: "ordered" } : selection);
     const removed = new Set(state.removedQuestionIds ?? []);
     questions = [...new Map(questions.map((q) => [q.id, q])).values()].filter((q) => !removed.has(q.id) && isEligible(q, namespace));
-    if (mode === "round") questions.sort((a, b) => a.source.questionNumber - b.source.questionNumber);
+    if (mode === "round") {
+      if (new Set(questions.map(q => q.source.examCode)).size > 1) throw Error("회차별 풀이는 시험 종류를 하나 선택하세요.");
+      questions.sort((a, b) => a.source.questionNumber - b.source.questionNumber);
+    }
     if (!overrideQuestions && selection.limit && mode !== "round") questions = questions.slice(0, selection.limit);
   }
   if (!questions.length) throw new Error("이 범위에서 풀 수 있는 문항이 없습니다.");

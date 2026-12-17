@@ -2,6 +2,7 @@ import registry from "./contracts/study-units.json";
 import type { Attempt, OriginalState } from "./engine";
 import type { Namespace, Question } from "./model";
 import { isEligible, subjectLabels } from "./validation";
+import { matchesExamSelection } from "./exam-source";
 
 export const MIN_GRADED_QUESTIONS = 5;
 export const MAX_RECOMMENDATIONS = 3;
@@ -9,6 +10,7 @@ export const DEFAULT_REVIEW_LIMIT = 20;
 export const ACTIVE_SUBJECTS = ["constitution", "criminal", "police"] as const;
 export type ActiveSubject = (typeof ACTIVE_SUBJECTS)[number];
 export interface ReviewScope {
+  examCode?: string;
   subjectId: string;
   year: string;
   round: string;
@@ -259,7 +261,8 @@ export function aggregateLearning(
     if (
       removed.has(question.id) ||
       !subjectRanks.has(question.subjectId) ||
-      !isEligible(question, namespace)
+      !isEligible(question, namespace) ||
+      !matchesExamSelection(question, namespace, scope.examCode)
     )
       continue;
     if (

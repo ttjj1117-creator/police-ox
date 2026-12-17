@@ -33,6 +33,8 @@ import {
 } from "../explanations/sync-runner";
 import { usableClock } from "./clock";
 import { parseSharedQuestions, SharedLibrary } from "./shared-library";
+import { canCheckSharedAddition, prepareSharedLieutenantAddition } from "./shared-additions";
+import { syncSharedCorrection, type CorrectionSyncOptions } from "./shared-corrections";
 import {
   authReturnUrl,
   captureAuthRedirect,
@@ -94,6 +96,7 @@ export class CloudController {
     store = new SyncAccountStore(),
     transport?: SupabaseTransport,
     private authRedirect: AuthRedirect = incomingAuthRedirect,
+    private correctionOptions: CorrectionSyncOptions = {},
   ) {
     this.store = store;
     if (transport) this.transport = transport;
@@ -473,14 +476,16 @@ export class CloudController {
       this.enabled && !this.signingOut && navigator.onLine && this.view.ownerId === owner;
     if (!current()) return;
     const before = await this.store.read(owner);
-    if (!current() || !this.canSeedShared(before)) return;
+    if (!current() || (!this.canSeedShared(before) && !canCheckSharedAddition(before))) return;
     const source = new SharedLibrary(config, auth);
     const manifest = await source.getManifest();
     if (!manifest || !current()) return;
+    if (!this.canSeedShared(before) && before.meta.sharedLibraryRelease === manifest.releaseId) return;
     const data = await parseSharedQuestions(await source.getPart(manifest, "questions"));
     const sharedIds = new Set(data.questions.map((question) => question.id));
     await this.commit(owner, async (snapshot) => {
-      if (!current() || !this.canSeedShared(snapshot)) return snapshot;
+      if (!current()) return snapshot;
+      if (!this.canSeedShared(snapshot)) return prepareSharedLieutenantAddition(snapshot,data,manifest.releaseId,current);
       const removed = new Set(snapshot.meta.projection.questionTombstones);
       const state: OriginalState = {
         ...snapshot.state,
@@ -572,6 +577,8 @@ export class CloudController {
       if (this.sharedLibraryEnabled) {
         try {
           await this.prepareSharedLibrary(owner, auth, transport.config);
+          await syncSharedCorrection(owner,auth,transport.config,this.store,
+            ()=>this.enabled&&!this.signingOut&&navigator.onLine&&this.view.ownerId===owner,this.correctionOptions);
         } catch (error) {
           sharedError = message(error);
         }

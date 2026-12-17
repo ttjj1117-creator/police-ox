@@ -1,3 +1,8 @@
+import {
+  examLabels,
+  examSourceLabel,
+  matchesExamSelection,
+} from "./exam-source";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Asset, Block, Namespace, Question } from "./model";
 import {
@@ -541,13 +546,14 @@ export function OriginalApp({
   );
   const availableProgressQuestions = useMemo(
     () =>
-      homeAnalytics
-        ? Array.from(
-            homeAnalytics.questions.values(),
-            (entry) => entry.question,
+      state
+        ? state.data.questions.filter(
+            (question) =>
+              isEligible(question, namespace) &&
+              !(state.removedQuestionIds ?? []).includes(question.id),
           )
         : [],
-    [homeAnalytics],
+    [state?.data.questions, state?.removedQuestionIds, namespace],
   );
   const session = state?.sessions.find((x) => x.id === sessionId);
   const active = state && activeSession(state);
@@ -618,6 +624,11 @@ export function OriginalApp({
     onFileRead();
   }, [!!state, initialFile]);
   const navigate = (p: Page) => {
+    if (p === "exam" && ["lieut", "all"].includes(selection.examCode))
+      setSelection({
+        ...selection,
+        examCode: namespace === "real" ? "po" : "demo",
+      });
     setPage(p);
     setNotice("");
     setPending(null);
@@ -645,7 +656,18 @@ export function OriginalApp({
         created = startSession(
           d,
           namespace,
-          { ...selection, bookUnitIds: [] },
+          {
+            ...selection,
+            bookUnitIds: [],
+            ...(override && namespace === "real"
+              ? {
+                  examCode:
+                    new Set(override.map((q) => q.source.examCode)).size === 1
+                      ? override[0].source.examCode
+                      : "all",
+                }
+              : {}),
+          },
           mode,
           Date.now(),
           override,
@@ -705,7 +727,8 @@ export function OriginalApp({
           bookUnitIds: [],
           year: requestedScope.year,
           round: requestedScope.round,
-          examCode: namespace === "real" ? "po" : "demo",
+          examCode:
+            namespace === "real" ? requestedScope.examCode || "po" : "demo",
           filter: kind === "review" ? "weak" : "unanswered",
           order: "ordered",
           limit: candidates.length,
@@ -1213,12 +1236,23 @@ export function OriginalApp({
                 analytics={homeAnalytics!}
                 busy={busy}
                 onStart={beginDerived}
-                scopeLabel="전체 등록 문항 기준"
+                scopeLabel={
+                  eligible.some((q) => q.source.examCode === "lieut")
+                    ? "순경 공채 등록 문항 기준"
+                    : "전체 등록 문항 기준"
+                }
                 onViewProgress={() => navigate("progress")}
               />
               <h2 className="original-section-title">
                 오늘은 어떤 공부를 할까요?
               </h2>
+              {eligible.some((q) => q.source.examCode === "lieut") && (
+                <p className="original-muted">
+                  홈의 현황·추천·과목 바로가기는 순경 공채 범위입니다. 경위
+                  공채는 일반 학습·회차별 풀이·학습 현황에서 시험 종류를
+                  선택하세요.
+                </p>
+              )}
               <div className="original-cards">
                 {(["constitution", "criminal", "police"] as const).map(
                   (id, i) => (
@@ -1233,8 +1267,14 @@ export function OriginalApp({
                       <span className="original-card-number">0{i + 1}</span>
                       <h3>{subjectLabels[id]}</h3>
                       <p>
-                        {eligible.filter((q) => q.subjectId === id).length}문항
-                        학습 가능
+                        {
+                          eligible.filter(
+                            (q) =>
+                              q.subjectId === id &&
+                              matchesExamSelection(q, namespace),
+                          ).length
+                        }
+                        문항 학습 가능
                       </p>
                       <span>
                         범위 선택 <b>↗</b>
@@ -1465,8 +1505,8 @@ export function OriginalApp({
                   return (
                     <>
                       <h1>
-                        {subjectLabels[item.subjectId]} · {item.source.year}년{" "}
-                        {item.source.round}차 {item.source.questionNumber}번
+                        {subjectLabels[item.subjectId]} ·{" "}
+                        {examSourceLabel(item)} · {item.source.questionNumber}번
                       </h1>
                       <ReportedQuestion
                         report={{
@@ -1647,7 +1687,7 @@ export function OriginalApp({
                           문항 {session.index + 1} ·{" "}
                           {namespace === "demo"
                             ? "기능 확인용 시연"
-                            : `${q.source.year}년 ${q.source.round}차 · 원문 ${q.source.questionNumber}번`}
+                            : `${examSourceLabel(q)} · 원문 ${q.source.questionNumber}번`}
                         </span>
                         <div className="original-question-controls">
                           <ReportButton
@@ -2216,7 +2256,7 @@ export function OriginalApp({
                         미리보기 {i + 1} · {subjectLabels[q.subjectId]} ·{" "}
                         {namespace === "demo"
                           ? "기능 확인용 시연"
-                          : `${q.source.year}년 ${q.source.round}차 ${q.source.questionNumber}번`}
+                          : `${examSourceLabel(q)} · ${q.source.questionNumber}번`}
                       </summary>
                       <Blocks blocks={q.body} assets={pending.assets ?? []} />
                       {q.choices.map((c) => (
@@ -2261,7 +2301,8 @@ export function OriginalApp({
                 </p>
                 <p className="original-muted">
                   분류가 보류된 문항도 원문과 정답 검수가 완료되면 과목
-                  전체·회차별로 풀 수 있습니다. 경위·미래 과목의 시험 편성은
+                  전체·회차별로 풀 수 있습니다. 경위 일반 공채의 세 과목은
+                  일반·회차 학습에서 이용하며, 별도 모의고사 편성과 미래 과목은
                   비활성입니다.
                 </p>
                 <details>
@@ -2309,9 +2350,21 @@ function Scope({
   });
   const selected =
     page !== "round" && q.limit ? allSelected.slice(0, q.limit) : allSelected;
+  const mixedRound =
+    page === "round" &&
+    new Set(allSelected.map((question) => question.source.examCode)).size > 1;
   const availability = examAvailability(state, namespace, q);
+  const hasLieutenant = state.data.questions.some(
+    (question) => question.source.examCode === "lieut",
+  );
   const visibleQuestions = state.data.questions.filter(
-    (question) => !(state.removedQuestionIds ?? []).includes(question.id),
+    (question) =>
+      !(state.removedQuestionIds ?? []).includes(question.id) &&
+      matchesExamSelection(
+        question,
+        namespace,
+        page === "exam" ? "po" : q.examCode,
+      ),
   );
   const years = [...new Set(visibleQuestions.map((q) => q.source.year))].sort(
     (a, b) => b - a,
@@ -2339,6 +2392,24 @@ function Scope({
     <>
       <section className="original-scope">
         <div className="original-fields">
+          {namespace === "real" && hasLieutenant && page !== "exam" && (
+            <label className="original-field">
+              시험 종류
+              <select
+                aria-label="시험 종류"
+                value={q.examCode || "po"}
+                onChange={(e) =>
+                  update({ examCode: e.target.value, year: "", round: "" })
+                }
+              >
+                {["po", "lieut", "all"].map((code) => (
+                  <option key={code} value={code}>
+                    {examLabels[code]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {page !== "exam" && (
             <label className="original-field">
               과목
@@ -2384,7 +2455,7 @@ function Scope({
               <option value="">전체 회차</option>
               {rounds.map((r) => (
                 <option key={r} value={r}>
-                  {r}차
+                  {q.examCode === "lieut" ? `${visibleQuestions.find(item => item.source.round === r)?.source.cohort ?? r}기` : `${r}차`}
                 </option>
               ))}
             </select>
@@ -2592,6 +2663,7 @@ function Scope({
             disabled={
               busy ||
               !selected.length ||
+              mixedRound ||
               (page === "round" && (!q.subjectId || !q.year || !q.round))
             }
             onClick={onBegin}
@@ -2599,6 +2671,17 @@ function Scope({
             시작하기
           </button>
         </div>
+      )}
+      {mixedRound && (
+        <p className="original-muted">
+          회차별 풀이는 순경 또는 경위 시험 종류를 하나 선택하세요.
+        </p>
+      )}
+      {namespace === "real" && hasLieutenant && (
+        <p className="original-muted">
+          연도는 실제 필기 시행연도입니다. 경위의 명목 채용연도와 기수는 문항
+          출처에 함께 표시합니다.
+        </p>
       )}
       {page === "round" && (!q.subjectId || !q.year || !q.round) && (
         <p className="original-muted">
@@ -2820,9 +2903,17 @@ function Result({
 }) {
   const summary = resultSummary(state, session),
     weak = weakQuestions(state, session);
+  const includesLieutenant = session.questions.some(
+    (q) => q.source.examCode === "lieut",
+  );
   return (
     <>
       <div className="original-eyebrow">YOUR LEARNING RECORD</div>
+      {includesLieutenant && (
+        <p className="original-muted">
+          경위·혼합 일반 학습은 과목별 정답 문항 수로 표시합니다.
+        </p>
+      )}
       <h1>학습 결과</h1>
       <p className="original-muted">
         {namespace === "demo"
@@ -2870,7 +2961,7 @@ function Result({
                 <th>오답</th>
                 <th>모르겠음</th>
                 <th>{session.mode === "exam" ? "미응답" : "미풀이"}</th>
-                <th>점수</th>
+                <th>{includesLieutenant ? "정답/문항" : "점수"}</th>
               </tr>
             </thead>
             <tbody>
@@ -2886,7 +2977,9 @@ function Result({
                       : s.total - s.answered}
                   </td>
                   <td>
-                    {s.points} / {s.maxPoints}
+                    {includesLieutenant
+                      ? `${s.correct} / ${s.total}문항`
+                      : `${s.points} / ${s.maxPoints}`}
                   </td>
                 </tr>
               ))}

@@ -188,6 +188,7 @@ export async function validateOriginalState(
     );
     if (!s.questions.every((q) => isEligible(q, namespace)))
       fail("출제 불가 문항 스냅샷");
+    if (s.mode === "round" && new Set(s.questions.map(q => q.source.examCode)).size > 1) fail("서로 다른 시험 종류의 회차를 합칠 수 없습니다.");
     if (s.status === "active" && s.questions.some((q) => removed.has(q.id)))
       fail("진행 중인 풀이에 삭제한 문제가 있습니다.");
     for (const snapshot of s.questions) {
@@ -215,6 +216,7 @@ export async function validateOriginalState(
     if (s.finishedAt && Date.parse(s.finishedAt) < Date.parse(s.startedAt))
       fail("종료 시각이 시작 전입니다.");
     if (s.mode === "exam") {
+      if (namespace === "real" && s.questions.some(q => q.source.examCode !== "po")) fail("순경 모의고사에 다른 시험 종류를 섞을 수 없습니다.");
       if (
         !s.deadlineAt ||
         Date.parse(s.deadlineAt) - Date.parse(s.startedAt) !== 6000000 ||

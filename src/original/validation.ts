@@ -1,7 +1,9 @@
+import { isWhitespaceOnlyQuestionRevision } from "./whitespace";
 import schema from "./contracts/original.schema.json";
 import registry from "./contracts/study-units.json";
 import examProfiles from "./contracts/exam-profiles.json";
 import catalog from "../fixtures/book-taxonomies.json";
+import { lieutenantSourceReady, validateExamAdministrations, hasQuestionEvidence, hasAnswerEvidence } from "./exam-source";
 import type { Asset, Block, Namespace, OriginalData, OriginalPackage, Question, Subject } from "./model";
 
 export const MAX_ORIGINAL_BYTES = 20 * 1024 * 1024;
@@ -126,7 +128,7 @@ export async function validateAssets(assets: Asset[]): Promise<void> {
   }
 }
 export function isEligible(q: Question, namespace: Namespace): boolean {
-  return ["constitution", "criminal", "police"].includes(q.subjectId) && q.lifecycle === "active" && q.qa.textStatus === "checked" && q.qa.answerStatus === "checked" && ["single", "multiple"].includes(q.officialAnswer.kind) && (namespace === "demo" ? q.source.examCode === "demo" && q.officialAnswer.status === "demo" : q.source.examCode === "po" && q.officialAnswer.status === "final" && !!q.source.questionPdf && !!q.source.answerPdf);
+  return ["constitution", "criminal", "police"].includes(q.subjectId) && q.lifecycle === "active" && q.qa.textStatus === "checked" && q.qa.answerStatus === "checked" && ["single", "multiple"].includes(q.officialAnswer.kind) && (namespace === "demo" ? q.source.examCode === "demo" && q.officialAnswer.status === "demo" : (q.source.examCode === "po" || lieutenantSourceReady(q)) && q.officialAnswer.status === "final" && hasQuestionEvidence(q) && hasAnswerEvidence(q));
 }
 export async function validatePackage(value: unknown, namespace: Namespace, options: { allowLargeCollection?: boolean } = {}): Promise<OriginalPackage> {
   // The cap applies to one imported problem file. Backup/session collections may
@@ -160,16 +162,17 @@ export async function validatePackage(value: unknown, namespace: Namespace, opti
     for (const id of referencedAssets(q)) if (!assetIds.has(id)) fail(`${path}.body`, `필수 그림 자산 ${id}가 없습니다.`);
     if (namespace === "real") {
       if ((q.qa.textStatus === "checked" || q.qa.answerStatus === "checked") && !q.source.examName.trim()) fail(`${path}.source.examName`, "대조 완료에는 공백이 아닌 공식 시험명이 필요합니다.");
-      if (q.qa.textStatus === "checked" && !q.source.questionPdf) fail(`${path}.source.questionPdf`, "원문 대조 완료에는 시험지 파일명·페이지 근거가 필요합니다.");
-      if (q.qa.textStatus === "checked" && !q.source.questionPdf!.fileName.trim()) fail(`${path}.source.questionPdf.fileName`, "원문 대조 완료에는 공백이 아닌 시험지 파일명이 필요합니다.");
+      if (q.qa.textStatus === "checked" && !hasQuestionEvidence(q)) fail(`${path}.source.questionPdf`, "원문 대조 완료에는 시험지 파일명·페이지 근거가 필요합니다.");
+      if (q.qa.textStatus === "checked" && !(q.source.questionPdf ?? q.source.questionHwp)!.fileName.trim()) fail(`${path}.source.questionPdf.fileName`, "원문 대조 완료에는 공백이 아닌 시험지 파일명이 필요합니다.");
       if (q.qa.answerStatus === "checked") {
-        if (q.officialAnswer.status !== "final" || q.officialAnswer.kind === "unresolved" || !q.source.answerPdf) fail(`${path}.officialAnswer`, "정답 대조 완료에는 공식 최종 정답과 정답지 근거가 필요합니다.");
-        if (!q.source.answerPdf!.fileName.trim()) fail(`${path}.source.answerPdf.fileName`, "정답 대조 완료에는 공백이 아닌 정답지 파일명이 필요합니다.");
-        if (!q.source.answerPdf!.subjectColumn.trim()) fail(`${path}.source.answerPdf.subjectColumn`, "정답 대조 완료에는 공백이 아닌 공식 과목 열 이름이 필요합니다.");
-        if (q.source.answerPdf!.subjectColumn !== subjectLabels[q.subjectId]) fail(`${path}.source.answerPdf.subjectColumn`, `공식 정답표 과목 열은 ${subjectLabels[q.subjectId]}이어야 합니다.`);
+        if (q.officialAnswer.status !== "final" || q.officialAnswer.kind === "unresolved" || !hasAnswerEvidence(q)) fail(`${path}.officialAnswer`, "정답 대조 완료에는 공식 최종 정답과 정답지 근거가 필요합니다.");
+        if (q.source.answerPdf && !q.source.answerPdf.fileName.trim()) fail(`${path}.source.answerPdf.fileName`, "정답 대조 완료에는 공백이 아닌 정답지 파일명이 필요합니다.");
+        if (!(q.source.answerPdf ?? q.source.answerHwp)!.subjectColumn.trim()) fail(`${path}.source.answerPdf.subjectColumn`, "정답 대조 완료에는 공백이 아닌 공식 과목 열 이름이 필요합니다.");
+        if ((q.source.answerPdf ?? q.source.answerHwp)!.subjectColumn !== subjectLabels[q.subjectId]) fail(`${path}.source.answerPdf.subjectColumn`, `공식 정답표 과목 열은 ${subjectLabels[q.subjectId]}이어야 합니다.`);
       }
     }
   }
+  validateExamAdministrations(pkg.questions);
   await validateAssets(pkg.assets);
   return structuredClone(pkg);
 }
@@ -192,11 +195,12 @@ export async function previewMerge(data: OriginalData, value: unknown, namespace
     if (!old) added++;
     else {
       if (q.revision < old.revision || q.revision === old.revision && stable(q) !== stable(old)) throw new Error(`questions.${q.id}.revision: 이전 버전 또는 같은 버전의 다른 내용입니다.`);
-      if (q.gradingRevision < old.gradingRevision || gradingContent(q) !== gradingContent(old) && q.gradingRevision <= old.gradingRevision) throw new Error(`questions.${q.id}.gradingRevision: 본문·선택지·정답 변경에는 채점 버전을 증가시켜야 합니다.`);
+      if (q.gradingRevision < old.gradingRevision || gradingContent(q) !== gradingContent(old) && q.gradingRevision <= old.gradingRevision && !isWhitespaceOnlyQuestionRevision(old, q)) throw new Error(`questions.${q.id}.gradingRevision: 본문·선택지·정답 변경에는 채점 버전을 증가시켜야 합니다.`);
       if (stable(q) === stable(old)) unchanged++; else updated++;
     }
     questions.set(q.id, q);
   }
+  validateExamAdministrations([...questions.values()]);
   const packages = new Map(data.packages.map((p) => [p.packageId, p]));
   packages.set(incoming.packageId, incoming);
   return { data: { questions: [...questions.values()], assets: [...assets.values()], packages: [...packages.values()] }, added, updated, unchanged, held: incoming.questions.filter((q) => !isEligible(q, namespace)).length };

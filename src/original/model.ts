@@ -7,6 +7,7 @@ export type Block =
   | { type: "image"; assetId: string; alt: string };
 export interface Asset { assetId: string; mimeType: "image/png" | "image/jpeg"; sha256: string; base64: string }
 export interface PdfReference { fileName: string; pages: number[] }
+export interface HwpReference { fileName: string; sha256: string; recordStart: string; recordEnd: string }
 export interface Classification {
   studyUnitCode: string | null;
   relatedStudyUnitCodes: string[];
@@ -25,6 +26,13 @@ export interface Question {
     year: number;
     round: string;
     examName: string;
+    /** Actual written-test date. Existing PO records need no metadata migration. */
+    examDate?: string;
+    recruitmentYear?: number;
+    cohort?: number;
+    recruitmentCategory?: "general";
+    questionHwp?: HwpReference;
+    answerHwp?: HwpReference & { subjectColumn: string };
     questionNumber: number;
     questionPdf: PdfReference | null;
     answerPdf: (PdfReference & { subjectColumn: string }) | null;
