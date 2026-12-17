@@ -23,6 +23,16 @@ const manifestSchema = z
   })
   .strict();
 export type SharedLibraryManifest = z.infer<typeof manifestSchema>;
+const correctionManifestSchema = z
+  .object({
+    version: z.literal(1),
+    releaseId: digest,
+    plan: objectRef,
+    questions: objectRef,
+    explanations: objectRef,
+  })
+  .strict();
+export type CorrectionManifest = z.infer<typeof correctionManifestSchema>;
 type Part = "questions" | "explanations";
 
 async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -137,6 +147,41 @@ export class SharedLibrary {
     return manifest;
   }
 
+  async getCorrectionManifest(): Promise<CorrectionManifest | null> {
+    const bytes = await this.read("corrections/current.json", 4096, true);
+    if (!bytes) return null;
+    const manifest = correctionManifestSchema.parse(decodeJson(bytes));
+    const identity = new TextEncoder().encode(
+      `${manifest.plan.sha256}:${manifest.questions.sha256}:${manifest.explanations.sha256}`,
+    );
+    if ((await sha256(identity)) !== manifest.releaseId)
+      throw Error("정정 자료 식별값이 일치하지 않습니다.");
+    return manifest;
+  }
+  async getCorrectionPart(
+    manifest: CorrectionManifest,
+    kind: "plan" | Part,
+  ): Promise<unknown> {
+    const checked = correctionManifestSchema.parse(manifest),
+      ref = checked[kind];
+    const bytes = await this.read(
+      `corrections/releases/${checked.releaseId}/${kind}.json.gz`,
+      ref.bytes,
+    );
+    if (
+      !bytes ||
+      bytes.byteLength !== ref.bytes ||
+      (await sha256(bytes)) !== ref.sha256
+    )
+      throw Error("정정 자료가 손상되었습니다.");
+    return decodeJson(
+      await boundedBytes(
+        new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")),
+        maxJsonBytes,
+      ),
+    );
+  }
+
   async getPart(manifest: SharedLibraryManifest, kind: Part): Promise<unknown> {
     const checked = manifestSchema.parse(manifest);
     const ref = checked[kind];
@@ -163,6 +208,7 @@ export async function parseSharedQuestions(
   const { packages } = z
     .object({
       packages: z.array(z.unknown()).min(1),
+      correctionPlan: z.unknown().optional(),
     })
     .strict()
     .parse(value);

@@ -11,6 +11,7 @@ import {
   formatPercent,
 } from "./review-analytics";
 import { subjectLabels } from "./validation";
+import { examLabels } from "./exam-source";
 import "./review-progress.css";
 
 export type ReviewStartAction = (
@@ -30,7 +31,7 @@ export function reviewScopeLabel(scope: ReviewScope): string {
   const subject = scope.subjectId
     ? subjectLabels[scope.subjectId]
     : "전체 과목";
-  return `${subject} · ${scope.year ? `${scope.year}년` : "전체 시험 연도"} · ${scope.round ? `${scope.round}차` : "전체 회차"}`;
+  return `${scope.examCode ? `${examLabels[scope.examCode] ?? scope.examCode} · ` : ""}${subject} · ${scope.year ? `${scope.year}년` : "전체 시험 연도"} · ${scope.round ? `${scope.round}${scope.examCode === "lieut" ? "기" : "차"}` : "전체 회차"}`;
 }
 export function SampleBadge({ metrics }: { metrics: Metrics }) {
   return metrics.B < MIN_GRADED_QUESTIONS ? (
