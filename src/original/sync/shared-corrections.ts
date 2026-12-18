@@ -30,6 +30,7 @@ import type { AuthSession, CloudConfig } from "./transport";
 // No operation can activate until independently reviewed private bytes are pinned.
 export const approvedCorrectionReleases: readonly string[] = [
   "60812fcbef36f21761b6036b5a18dcbfb0878350310c2f46664f3175d15cdf82",
+  "da3c934787389fa776a503b7a191aafec7f5d76b5347cd10ab11383c868ed9c5",
 ];
 const id = z.string().min(1).max(200),
   digest = z.string().regex(/^[a-f0-9]{64}$/),
