@@ -119,6 +119,12 @@ export function QuizInputGuard({
       momentum.cancel();
       scrollRoute = undefined;
     };
+    // A queued resize can arrive after a fresh contact in the new viewport.
+    // Drop the old velocity while keeping that finger available for dragging.
+    const resize = () => {
+      momentum.cancel();
+      scrollRoute = undefined;
+    };
     const interrupt = () => {
       const id = pan.pointerId;
       if (id !== undefined) {
@@ -532,7 +538,7 @@ export function QuizInputGuard({
       passive: true,
     });
     document.addEventListener("keydown", interrupt, true);
-    window.addEventListener("resize", interrupt);
+    window.addEventListener("resize", resize);
     window.addEventListener("blur", reset);
     window.addEventListener("pagehide", reset);
     document.addEventListener("visibilitychange", hide);
@@ -549,7 +555,7 @@ export function QuizInputGuard({
       document.removeEventListener("selectstart", context, true);
       document.removeEventListener("wheel", interrupt, true);
       document.removeEventListener("keydown", interrupt, true);
-      window.removeEventListener("resize", interrupt);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("blur", reset);
       window.removeEventListener("pagehide", reset);
       document.removeEventListener("visibilitychange", hide);
