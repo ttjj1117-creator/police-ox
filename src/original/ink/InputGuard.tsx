@@ -1,12 +1,13 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { InkFingerPan, InkInputCoordinator, type InkMode } from "./model";
+import { InkMomentum } from "./momentum";
 
 const Policy = createContext<{
   mode: InkMode;
@@ -15,37 +16,52 @@ const Policy = createContext<{
 } | null>(null);
 export const useQuizInput = () => useContext(Policy);
 
-/** Reused unified finger-pan path; horizontal movement stays in local figures/tables. */
-function scrollInkAncestors(origin: Element, x: number, y: number): void {
+/** Resolve the original scroll chain once, when the finger locks its axis. */
+function inkScrollRoute(origin: Element, axis: "x" | "y") {
   const root = document.scrollingElement ?? document.documentElement;
-  const move = (axis: "x" | "y", amount: number) => {
-    let remaining = amount;
-    if (!remaining) return;
-    for (let node: Element | null = origin; node; node = node.parentElement) {
-      if (!(node instanceof HTMLElement) || node === root) continue;
-      const style = getComputedStyle(node);
+  const nodes: HTMLElement[] = [];
+  const vertical = axis === "y";
+  for (let node: Element | null = origin; node; node = node.parentElement) {
+    if (!(node instanceof HTMLElement)) continue;
+    const style = getComputedStyle(node);
+    if (node === root) {
       if (
-        !/auto|scroll|overlay/.test(
-          axis === "y" ? style.overflowY : style.overflowX,
-        )
+        vertical &&
+        !/hidden|clip/.test(style.overflowY) &&
+        !/hidden|clip/.test(getComputedStyle(document.body).overflowY)
       )
-        continue;
-      const before = axis === "y" ? node.scrollTop : node.scrollLeft;
-      if (axis === "y") node.scrollTop += remaining;
-      else node.scrollLeft += remaining;
-      remaining -= (axis === "y" ? node.scrollTop : node.scrollLeft) - before;
-      if (Math.abs(remaining) < 0.5) return;
+        nodes.push(node);
+      break;
     }
-    // Overlay dialogs retain their own scroll area without moving the background.
+    const scrollable = /auto|scroll|overlay/.test(
+      vertical ? style.overflowY : style.overflowX,
+    );
+    if (scrollable) nodes.push(node);
+    const boundary = vertical
+      ? style.overscrollBehaviorY
+      : style.overscrollBehaviorX;
+    // Keep a table's horizontal gesture local and never leak through an overlay.
     if (
-      axis === "y" &&
-      !/hidden|clip/.test(getComputedStyle(document.body).overflowY) &&
-      !/hidden|clip/.test(getComputedStyle(root).overflowY)
+      (!vertical && scrollable) ||
+      (scrollable && /contain|none/.test(boundary)) ||
+      style.position === "fixed" ||
+      node.matches("dialog, [aria-modal=true]")
     )
-      root.scrollTop += remaining;
+      break;
+  }
+  const offset = vertical ? "scrollTop" : "scrollLeft";
+  return (distance: number): number => {
+    if (!origin.isConnected || nodes.some((node) => !node.isConnected))
+      return 0;
+    let remaining = distance;
+    for (const node of nodes) {
+      const before = node[offset];
+      node[offset] += remaining;
+      remaining -= node[offset] - before;
+      if (Math.abs(remaining) < 0.5) break;
+    }
+    return distance - remaining;
   };
-  move("x", x);
-  move("y", y);
 }
 interface Contact {
   id: number;
@@ -70,12 +86,22 @@ const controlOf = (target: EventTarget | null) =>
     : null;
 
 /** Session-owned physical contacts, independent of the pencil/eraser tool. */
-export function QuizInputGuard({ children }: { children: ReactNode }) {
+export function QuizInputGuard({
+  scrollContext,
+  children,
+}: {
+  scrollContext: string;
+  children: ReactNode;
+}) {
   const [mode, setMode] = useState<InkMode>("pen");
   const input = useRef(new InkInputCoordinator()).current;
   const scope = useRef<HTMLDivElement>(null);
   const [supported, setSupported] = useState(true);
-  useEffect(() => {
+  const cancelContextPan = useRef<() => void>(() => {});
+  useLayoutEffect(() => {
+    cancelContextPan.current();
+  }, [scrollContext]);
+  useLayoutEffect(() => {
     const pointerSupported = typeof PointerEvent !== "undefined";
     setSupported(pointerSupported);
     const contacts = new Map<number, Contact>();
@@ -86,6 +112,29 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
     let activating: Contact | null = null;
     const fallbackTimers = new Set<ReturnType<typeof setTimeout>>();
     const pan = new InkFingerPan();
+    const momentum = new InkMomentum();
+    let scrollRoute: ReturnType<typeof inkScrollRoute> | undefined;
+    const cancelPan = () => {
+      pan.cancel();
+      momentum.cancel();
+      scrollRoute = undefined;
+    };
+    // A queued resize can arrive after a fresh contact in the new viewport.
+    // Drop the old velocity while keeping that finger available for dragging.
+    const resize = () => {
+      momentum.cancel();
+      scrollRoute = undefined;
+    };
+    const interrupt = () => {
+      const id = pan.pointerId;
+      if (id !== undefined) {
+        input.invalidateTouch(id);
+        const contact = contacts.get(id);
+        if (contact) contact.blocked = true;
+      }
+      cancelPan();
+    };
+    cancelContextPan.current = interrupt;
     const inside = (target: EventTarget | null) =>
       target instanceof Node && !!scope.current?.contains(target);
     const stop = (e: Event) => {
@@ -158,6 +207,7 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
         scoped = inside(e.target);
       let c = contacts.get(e.pointerId);
       if (e.type === "pointerdown") {
+        if (e.pointerType !== "touch" || !scoped) interrupt();
         if (!scoped || !(e.target instanceof Element)) return;
         const control = controlOf(e.target);
         c = {
@@ -182,13 +232,14 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
           for (const old of contacts.values())
             if (old.type === "touch" && !old.ended) old.blocked = true;
           for (const old of nativeContacts.values()) old.blocked = true;
-          pan.cancel();
         } else if (e.pointerType === "touch") {
           input.touchDown(e.pointerId);
           c.blocked = input.touchBlocked(e.pointerId);
-          if (input.canPan(e.pointerId))
+          if (input.canPan(e.pointerId)) {
             pan.start(e.pointerId, e.clientX, e.clientY);
-          else pan.cancel();
+            scrollRoute = undefined;
+            momentum.start(e.timeStamp);
+          } else cancelPan();
           // Multiple fingers are neither scroll nor button taps in this scope.
           for (const old of contacts.values())
             if (
@@ -248,12 +299,13 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
           input.canPan(e.pointerId),
         );
         if (delta.x || delta.y) {
-          scrollInkAncestors(c.origin, delta.x, delta.y);
+          scrollRoute ??= inkScrollRoute(c.origin, delta.x ? "x" : "y");
+          momentum.record(e.timeStamp, scrollRoute(delta.x || delta.y));
           if (e.cancelable) e.preventDefault();
         }
       }
       if (e.type === "lostpointercapture") {
-        pan.end(e.pointerId);
+        if (pan.pointerId === e.pointerId) cancelPan();
         c.cancelled = true;
         c.blocked = true;
         input.invalidateTouch(e.pointerId);
@@ -261,8 +313,14 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
       if (e.type === "pointerup" || e.type === "pointercancel") {
         c.cancelled ||= e.type === "pointercancel";
         c.ended = true;
+        if (pan.pointerId === e.pointerId) {
+          if (!c.cancelled && !c.blocked && !input.hasPalmTouch && scrollRoute)
+            momentum.release(e.timeStamp, scrollRoute);
+          else momentum.cancel();
+          scrollRoute = undefined;
+          pan.end(e.pointerId);
+        }
         input.touchUp(e.pointerId);
-        pan.end(e.pointerId);
         remember(c);
       }
       if (c.blocked && scoped) stop(e);
@@ -272,6 +330,7 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
       const e = event as TouchEvent,
         target = event.target;
       let changedBlocked = false;
+      let dragged = false;
       for (const t of Array.from(e.changedTouches)) {
         let c = nativeContacts.get(t.identifier);
         if (e.type === "touchstart") {
@@ -297,6 +356,7 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
         c.blocked ||= input.penActive;
         distance(c, t.clientX, t.clientY);
         changedBlocked ||= c.blocked;
+        dragged ||= c.moved;
         if (e.type === "touchend" || e.type === "touchcancel") {
           c.ended = true;
           c.cancelled = e.type === "touchcancel";
@@ -305,13 +365,14 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
         // Native-only palms can later generate a MouseEvent with no pointer ID.
         if (c.blocked || !pointerSupported) last = c;
       }
-      // Prevent UA pinch/compat gestures for rejected contacts. A separate fresh
-      // valid PointerEvent can still manually pan while an old palm remains held.
+      // Cancel the browser's compatibility gesture only after drag slop. Leaving
+      // it pending can swallow the next genuine tap after a fast manual pan.
       if (
         input.penActive ||
         changedBlocked ||
         (e.type === "touchmove" &&
-          [...nativeContacts.values()].some((c) => c.blocked))
+          ((pointerSupported && dragged) ||
+            [...nativeContacts.values()].some((c) => c.blocked)))
       )
         if (e.cancelable) e.preventDefault();
     };
@@ -429,7 +490,7 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
     const reset = () => {
       for (const timer of fallbackTimers) clearTimeout(timer);
       fallbackTimers.clear();
-      pan.cancel();
+      cancelPan();
       for (const c of contacts.values())
         if (c.type === "pen" && !c.activated) {
           c.validPenUp = false;
@@ -472,6 +533,12 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
     document.addEventListener("mousedown", mouse, true);
     document.addEventListener("contextmenu", context, true);
     document.addEventListener("selectstart", context, true);
+    document.addEventListener("wheel", interrupt, {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener("keydown", interrupt, true);
+    window.addEventListener("resize", resize);
     window.addEventListener("blur", reset);
     window.addEventListener("pagehide", reset);
     document.addEventListener("visibilitychange", hide);
@@ -486,9 +553,13 @@ export function QuizInputGuard({ children }: { children: ReactNode }) {
       document.removeEventListener("mousedown", mouse, true);
       document.removeEventListener("contextmenu", context, true);
       document.removeEventListener("selectstart", context, true);
+      document.removeEventListener("wheel", interrupt, true);
+      document.removeEventListener("keydown", interrupt, true);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("blur", reset);
       window.removeEventListener("pagehide", reset);
       document.removeEventListener("visibilitychange", hide);
+      cancelContextPan.current = () => {};
       reset();
     };
   }, [input]);
