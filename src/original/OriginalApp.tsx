@@ -1593,6 +1593,16 @@ export function OriginalApp({
                 cloud.ownerId ?? "local",
                 session.id,
               ])}
+              scrollContext={JSON.stringify([
+                session.index,
+                session.status,
+                expired,
+                answerSheetOpen,
+                exitRequest,
+                !!editingReport,
+                readingFlow,
+                state.settings.fontScale,
+              ])}
             >
               <InkProvider
                 key={JSON.stringify([
