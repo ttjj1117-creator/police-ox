@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 const fixture = (name: string) => resolve("tests/fixtures/explanations", name);
-async function setup(p: Page) {
+async function setup(p: Page, reason?: string) {
   await p.goto("/?view=original&mode=demo");
   await p.getByRole("button", { name: "데이터·설정", exact: true }).click();
   await p
@@ -13,9 +13,16 @@ async function setup(p: Page) {
     p.getByText("검증한 데이터를 저장했습니다.", { exact: true }),
   ).toBeVisible();
   await p.getByText("이전 형식 해설 관리·복구", { exact: true }).click();
-  await p
-    .getByLabel("해설 JSON 가져오기", { exact: true })
-    .setInputFiles(fixture("valid.demo.json"));
+  const input = p.getByLabel("해설 JSON 가져오기", { exact: true });
+  if (reason) {
+    const pack = JSON.parse(readFileSync(fixture("valid.demo.json"), "utf8"));
+    for (const entry of pack.explanations) entry.explanation = reason;
+    await input.setInputFiles({
+      name: "neutral-reading.demo.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(pack)),
+    });
+  } else await input.setInputFiles(fixture("valid.demo.json"));
   await p
     .getByRole("button", { name: "해설 확인하고 적용", exact: true })
     .click();
@@ -23,6 +30,48 @@ async function setup(p: Page) {
     p.getByText("검증한 해설 자료를 저장했습니다.", { exact: true }),
   ).toBeVisible();
 }
+test("이전 해설도 자동·원문 전환과 문단·표의 간격을 보존한다", async ({
+  page,
+}) => {
+  const source = "앞 설명을\n이어 읽습니다.\nㄱ. 첫 항목\nㄴ. 둘째 항목\n번호\t값\n1\t도형";
+  await setup(page, source);
+  await page.getByRole("button", { name: "일반 학습", exact: true }).click();
+  await page.getByRole("combobox", { name: "연도", exact: true }).selectOption("2026");
+  await page.getByRole("combobox", { name: "순서", exact: true }).selectOption("ordered");
+  await page.getByRole("button", { name: "시작하기", exact: true }).click();
+  await page.getByRole("button", { name: "2번 선택", exact: true }).click();
+  await page.getByRole("button", { name: "답 제출", exact: true }).click();
+  await page.locator(".explanation-panel > summary").click();
+  const reason = page.locator(".explanation-reason").first();
+  await expect(reason).toBeVisible();
+  expect(await reason.textContent()).toBe(source);
+  await expect(reason.locator('[data-reading-segment="soft-break"]')).toHaveCount(1);
+  await expect(reason.locator(".original-reading-hard-break")).toHaveCount(4);
+  await expect(reason.locator(".original-reading-verbatim")).toHaveCount(2);
+  for (const width of [1536, 1280, 800, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(reason.locator(".original-reading-flow")).toHaveCSS("white-space", "normal");
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const copied = await reason.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const text = selection.toString();
+      selection.removeAllRanges();
+      return text;
+    });
+    expect(copied.replace(/\p{White_Space}/gu, "")).toBe(source.replace(/\p{White_Space}/gu, ""));
+    expect(copied).toContain("앞 설명을 이어 읽습니다.");
+    expect(copied).toContain("번호\t값\n1\t도형");
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("button", { name: "줄바꿈 방식 전환", exact: true }).click();
+  await expect(reason.locator(".original-reading-flow")).toHaveCount(0);
+  await expect(reason).toHaveCSS("white-space", "pre-wrap");
+  expect(await reason.textContent()).toBe(source);
+});
 test("해설 가져오기·재가져오기·잘못된 참조 거부·내보내기와 원문 연결 상세 보존을 확인한다", async ({
   page: p,
 }) => {

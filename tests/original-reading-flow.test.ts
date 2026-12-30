@@ -5,6 +5,11 @@ const breaks = (text: string) =>
   segmentReadingFlow(text).filter((part) => part.kind !== "text");
 
 describe("reversible display-only reading flow", () => {
+  it("keeps the end of a word flowing while retaining Korean list headings", () => {
+    expect(breaks("안내 작\n성. 다음 설명\n라. 마지막 항목").map((part) => part.kind))
+      .toEqual(["soft-break", "hard-break"]);
+  });
+
   it("lets physical single line feeds flow without deleting any source characters", () => {
     const source =
       "화면의 읽기 영역을 넓게 사용하면서\n같은 문장을 자연스러운 폭으로 이어 읽습니다.\n글자와 문장 순서는 그대로 유지합니다.";

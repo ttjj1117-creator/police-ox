@@ -469,7 +469,7 @@ export async function resolveInstructorRecords(
   questionAssets: Asset[] = [],
 ): Promise<ResolvedInstructorRecord[]> {
   const fingerprint = await questionFingerprint(question, questionAssets);
-  return packages.flatMap((p) => {
+  const resolved: ResolvedInstructorRecord[] = packages.flatMap((p) => {
     const docs = new Map(p.documents.map((d) => [d.documentId, d]));
     return p.records
       .filter((r) => r.questionId === question.id)
@@ -500,6 +500,28 @@ export async function resolveInstructorRecords(
         };
       });
   });
+  // Keep both versions for history. Hide only an explicitly linked spacing
+  // copy's predecessor with identical metadata, source and block boundaries.
+  const byId = new Map(resolved.map((row) => [row.record.id, row]));
+  const superseded = new Set<string>();
+  for (const { record, document, status } of resolved) {
+    if (status === "stale" || !record.id.startsWith("spacing:")) continue;
+    const prior = byId.get(record.id.slice("spacing:".length));
+    if (!prior || status !== prior.status || !equal(document, prior.document))
+      continue;
+    const comparable = (r: InstructorRecord) => ({
+      ...r,
+      id: prior.record.id,
+      blocks: r.blocks.map((block) =>
+        block.type === "text"
+          ? { ...block, text: block.text.replace(/\p{White_Space}/gu, "") }
+          : { ...block, alt: block.alt.replace(/\p{White_Space}/gu, "") },
+      ),
+    });
+    if (equal(comparable(record), comparable(prior.record)))
+      superseded.add(prior.record.id);
+  }
+  return resolved.filter(({ record }) => !superseded.has(record.id));
 }
 
 export function mergeInstructorPackages(

@@ -358,6 +358,84 @@ it("blocks all production activation without a pinned release, then preserves ol
   ).toBe(false);
   expect(c.fetcher).toHaveBeenCalledTimes(calls);
 });
+it("permits only field-local Unicode spacing in rebound prose and image captions", async () => {
+  const f = await fixture();
+  const [prior, next] = f.bundle.instructor;
+  const record = next.records[0];
+  const block = record.blocks[0];
+  if (block.type !== "text") throw Error("Missing synthetic text");
+  const assetId = "TEST_ONLY_table";
+  const base64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const bytes = Buffer.from(base64, "base64");
+  for (const p of [prior, next]) {
+    p.assets.push({
+      assetId,
+      mimeType: "image/png",
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      relativePath: "TEST_ONLY.png",
+      byteSize: bytes.length,
+      documentId: record.documentId,
+      location: record.locations[0],
+      alt: "TEST_ONLY",
+      base64,
+    });
+    p.records[0].blocks.push({
+      type: "image",
+      role: "source_layout",
+      assetId,
+      alt: "TEST_ONLY 도형 표",
+      locations: record.locations,
+    });
+  }
+  const caption = record.blocks[1];
+  if (caption.type !== "image") throw Error("Missing synthetic image");
+  caption.alt = "TEST_ONLY 도형표";
+  block.text = block.text.replace(" ", "\n\u2009");
+  const legacy = f.bundle.legacy[1];
+  legacy.explanations[0].explanation += "\u00a0";
+  for (const p of [prior, next, legacy])
+    f.plan.libraries.find((row) => row.id === p.packageId)!.sha256 =
+      await correctionHash(p);
+  const prepared = await prepareCorrection(
+    f.snapshot,
+    f.plan,
+    f.questions,
+    f.bundle,
+  );
+  expect(prepared.bundle.instructor).toEqual([prior, next]);
+  expect(prepared.bundle.legacy[1]).toEqual(legacy);
+});
+it("rejects invisible insertions, cross-block transfers, retargeting and extraction edits", async () => {
+  const f = await fixture();
+  for (const change of ["invisible", "transfer", "selector", "evidence"] as const) {
+    const bundle = structuredClone(f.bundle);
+    const [prior, next] = bundle.instructor;
+    const record = next.records[0];
+    const block = record.blocks[0];
+    if (block.type !== "text") throw Error("Missing synthetic text");
+    if (change === "invisible") block.text += "\u200b";
+    if (change === "transfer") {
+      prior.records[0].blocks.push({ ...block, text: "XYZ" });
+      record.blocks.push({ ...block, text: "YZ" });
+      block.text += "X";
+    }
+    if (change === "selector") {
+      const selector = { kind: "choice", number: 2 } as const;
+      record.scope.targets[0] = {
+        selector,
+        expectedText: targetText(f.after.questions[0], selector),
+      };
+    }
+    if (change === "evidence") record.extraction.method += " ";
+    for (const p of [prior, next])
+      f.plan.libraries.find((row) => row.id === p.packageId)!.sha256 =
+        await correctionHash(p);
+    await expect(
+      prepareCorrection(f.snapshot, f.plan, f.questions, bundle),
+    ).rejects.toThrow(/해설 문장/);
+  }
+});
 it("rejects private edits, QA promotion and changed legal explanation even when their new hashes are supplied", async () => {
   const f = await fixture();
   const privateEdit = structuredClone(f.snapshot);

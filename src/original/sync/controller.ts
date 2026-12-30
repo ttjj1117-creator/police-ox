@@ -34,7 +34,7 @@ import {
 import { usableClock } from "./clock";
 import { parseSharedQuestions, SharedLibrary } from "./shared-library";
 import { canCheckSharedAddition, prepareSharedLieutenantAddition } from "./shared-additions";
-import { syncSharedCorrection, type CorrectionSyncOptions } from "./shared-corrections";
+import { approvedCorrectionReleases, syncSharedCorrection, type CorrectionSyncOptions } from "./shared-corrections";
 import {
   authReturnUrl,
   captureAuthRedirect,
@@ -480,12 +480,18 @@ export class CloudController {
     const source = new SharedLibrary(config, auth);
     const manifest = await source.getManifest();
     if (!manifest || !current()) return;
-    if (!this.canSeedShared(before) && before.meta.sharedLibraryRelease === manifest.releaseId) return;
+    if (!this.canSeedShared(before) &&
+        (before.meta.sharedLibraryRelease === manifest.releaseId ||
+         before.meta.sharedCorrectionRelease === manifest.releaseId)) return;
+    const corrections = this.correctionOptions.approved ?? approvedCorrectionReleases;
     const data = await parseSharedQuestions(await source.getPart(manifest, "questions"));
     const sharedIds = new Set(data.questions.map((question) => question.id));
-    await this.commit(owner, async (snapshot) => {
+    const installed = await this.commit(owner, async (snapshot) => {
       if (!current()) return snapshot;
-      if (!this.canSeedShared(snapshot)) return prepareSharedLieutenantAddition(snapshot,data,manifest.releaseId,current);
+      if (!this.canSeedShared(snapshot))
+        return prepareSharedLieutenantAddition(
+          snapshot, data, manifest.releaseId, current, undefined, corrections,
+        );
       const removed = new Set(snapshot.meta.projection.questionTombstones);
       const state: OriginalState = {
         ...snapshot.state,
@@ -503,6 +509,9 @@ export class CloudController {
       };
     });
     if (current()) await this.reload();
+    return corrections.includes(manifest.releaseId) &&
+      installed.meta.sharedLibraryRelease === manifest.releaseId &&
+      installed.meta.outbox.some((event) => event.kind === "bank");
   }
   async sync(): Promise<void> {
     if (this.running) return this.running;
@@ -574,15 +583,21 @@ export class CloudController {
         );
       };
       await pullAll();
+      const receiveCorrection = () => syncSharedCorrection(
+        owner, auth, transport.config, this.store,
+        () => this.enabled && !this.signingOut && navigator.onLine && this.view.ownerId === owner,
+        this.correctionOptions,
+      );
+      let correctionAfterAddition = false;
       if (this.sharedLibraryEnabled) {
         try {
-          await this.prepareSharedLibrary(owner, auth, transport.config);
-          await syncSharedCorrection(owner,auth,transport.config,this.store,
-            ()=>this.enabled&&!this.signingOut&&navigator.onLine&&this.view.ownerId===owner,this.correctionOptions);
+          correctionAfterAddition = !!(await this.prepareSharedLibrary(owner, auth, transport.config));
+          if (!correctionAfterAddition) await receiveCorrection();
         } catch (error) {
           sharedError = message(error);
         }
       }
+      const sendPending = async () => {
       for (let i = 0; i < 100; i++) {
         const snapshot = await this.store.read(owner),
           event = nextSendable(snapshot.meta);
@@ -620,7 +635,22 @@ export class CloudController {
           throw e;
         }
       }
+      };
+      await sendPending();
       await pullAll();
+      // An addition queues its own bank version. Only retry through the normal
+      // receiver once its acknowledgement has been reconciled. The receiver
+      // rechecks session, ownership, bank conflicts and any remaining outbox.
+      if (correctionAfterAddition) {
+        try {
+          if (await receiveCorrection()) {
+            await sendPending();
+            await pullAll();
+          }
+        } catch (error) {
+          sharedError = message(error);
+        }
+      }
       await this.commitMetadata(owner, (meta) => {
         if (!meta.outbox.length && !meta.projection.deferred.length)
           meta.lastSuccess = new Date().toISOString();

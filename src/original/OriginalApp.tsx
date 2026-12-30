@@ -1533,6 +1533,7 @@ export function OriginalApp({
               </section>
             ) : (
               <FrequentIssues
+                readingFlow={readingFlow}
                 key={readingOwner}
                 state={state}
                 namespace={namespace}
@@ -1930,6 +1931,7 @@ export function OriginalApp({
                         {(instructorExplanations.packages.length > 0 ||
                           !!instructorExplanations.error) && (
                           <InstructorExplanationView
+                            readingFlow={readingFlow}
                             question={q}
                             assets={session.assets}
                             packages={instructorExplanations.packages}
@@ -1942,6 +1944,7 @@ export function OriginalApp({
                           explanations.packages.length > 0 ||
                           !!explanations.error) && (
                           <ExplanationView
+                            readingFlow={readingFlow}
                             question={q}
                             assets={session.assets}
                             packages={explanations.packages}
@@ -2049,6 +2052,7 @@ export function OriginalApp({
             <>
               {reportDialog}
               <Result
+                readingFlow={readingFlow}
                 state={state}
                 session={session}
                 explanationPackages={explanations.packages}
@@ -2859,6 +2863,7 @@ function ReportedQuestion({
           </p>
           {(instructor.packages.length > 0 || !!instructor.error) && (
             <InstructorExplanationView
+              readingFlow={readingFlow}
               question={question}
               assets={assets}
               packages={instructor.packages}
@@ -2871,6 +2876,7 @@ function ReportedQuestion({
             explanations.packages.length > 0 ||
             !!explanations.error) && (
             <ExplanationView
+              readingFlow={readingFlow}
               question={question}
               assets={assets}
               packages={explanations.packages}
@@ -2887,6 +2893,7 @@ function ReportedQuestion({
 }
 
 function Result({
+  readingFlow,
   explanationPackages,
   explanationState,
   instructorPackages,
@@ -2899,6 +2906,7 @@ function Result({
   renderReportButton,
   busy,
 }: {
+  readingFlow: boolean;
   state: OriginalState;
   session: OriginalSession;
   explanationPackages: import("./explanations/contract").ExplanationPackage[];
@@ -3032,11 +3040,11 @@ function Result({
                         : "미풀이"}
                   </span>
                 </summary>
-                <Blocks blocks={q.body} assets={session.assets} />
+                <Blocks blocks={q.body} assets={session.assets} readingFlow={readingFlow} />
                 {q.choices.map((c) => (
                   <div className="original-result-choice" key={c.number}>
                     <b>{c.number}.</b>
-                    <Blocks blocks={c.blocks} assets={session.assets} />
+                    <Blocks blocks={c.blocks} assets={session.assets} readingFlow={readingFlow} />
                   </div>
                 ))}
                 <p>
@@ -3050,6 +3058,7 @@ function Result({
                 </p>
                 {(instructorPackages.length > 0 || !!instructorState.error) && (
                   <InstructorExplanationView
+                    readingFlow={readingFlow}
                     question={q}
                     assets={session.assets}
                     packages={instructorPackages}
@@ -3062,6 +3071,7 @@ function Result({
                   explanationPackages.length > 0 ||
                   !!explanationState.error) && (
                   <ExplanationView
+                    readingFlow={readingFlow}
                     question={q}
                     assets={session.assets}
                     packages={explanationPackages}

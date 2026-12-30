@@ -253,7 +253,13 @@ function sourceLabel(document: ResolvedRecord["document"]): string {
     : "강사 해설 원문";
 }
 
-function RecordView({ row }: { row: ResolvedRecord }) {
+function RecordView({
+  row,
+  readingFlow,
+}: {
+  row: ResolvedRecord;
+  readingFlow: boolean;
+}) {
   const { record, status, reason } = row;
   const judgmentOnly = record.blocks.every(
     (b) => b.type !== "text" || b.role === "source_judgment",
@@ -293,7 +299,7 @@ function RecordView({ row }: { row: ResolvedRecord }) {
                       : "instructor-source-text"
                   }
                 >
-                  <ReadingFlowText text={block.text} flowJudgmentMarkers />
+                  <ReadingFlowText text={block.text} enabled={readingFlow} flowJudgmentMarkers />
                 </p>
               );
             const asset = row.package.assets.find(
@@ -322,7 +328,7 @@ function RecordView({ row }: { row: ResolvedRecord }) {
                 <blockquote key={i}>
                   <b>{selectorLabel(target.selector)}</b>
                   <br />
-                  <ReadingFlowText text={target.expectedText} />
+                  <ReadingFlowText text={target.expectedText} enabled={readingFlow} />
                 </blockquote>
               ))}
             </details>
@@ -337,6 +343,7 @@ function RecordView({ row }: { row: ResolvedRecord }) {
 }
 
 export function InstructorExplanationView({
+  readingFlow = true,
   question,
   assets,
   packages,
@@ -344,6 +351,7 @@ export function InstructorExplanationView({
   libraryState,
   canReveal,
 }: {
+  readingFlow?: boolean;
   question: Question;
   assets: Asset[];
   packages: InstructorPackage[];
@@ -467,7 +475,7 @@ export function InstructorExplanationView({
                   </p>
                 </header>
                 {rows.map((row) => (
-                  <RecordView key={row.record.id} row={row} />
+                  <RecordView key={row.record.id} row={row} readingFlow={readingFlow} />
                 ))}
                 {(missing.length > 0 || judgmentOnly.length > 0) && (
                   <p className="instructor-coverage-note">

@@ -183,6 +183,22 @@ async function get(db: IDBDatabase, store: string, key: string) {
 }
 
 describe("instructor source contract and binding", () => {
+  it("displays one matching spacing revision and keeps independent records", async () => {
+    const rebound = structuredClone(pkg);
+    rebound.packageId += "_flow";
+    const original = pkg.records[0];
+    const corrected = rebound.records[0];
+    corrected.id = "spacing:" + original.id;
+    const block = corrected.blocks.find((b) => b.type === "text")!;
+    block.text += " ";
+    const resolve = () =>
+      resolveInstructorRecords(source.questions[0], [pkg, rebound], source.assets);
+    const shown = await resolve();
+    expect(shown.some((entry) => entry.record.id === corrected.id)).toBe(true);
+    expect(shown.some((entry) => entry.record.id === original.id)).toBe(false);
+    block.text += "x";
+    expect((await resolve()).some((entry) => entry.record.id === original.id)).toBe(true);
+  });
   it("retains source-only text and not_reviewed while preserving source questions exactly", async () => {
     const before = JSON.stringify(source);
     expect(await validate()).toEqual(pkg);

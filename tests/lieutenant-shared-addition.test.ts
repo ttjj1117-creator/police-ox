@@ -147,6 +147,30 @@ it("keeps explicit question and package deletions from reviving", async () => {
     ).state.data,
   ).toEqual(blocked.snapshot.state.data);
 });
+it("leaves a complete bank and its marker to the pinned correction validator", async () => {
+  const { snapshot, shared, p } = setup();
+  snapshot.state.data.packages.push(structuredClone(p));
+  snapshot.state.data.questions.push(...structuredClone(p.questions));
+  shared.packages[1].questions[0].revision++;
+  const before = structuredClone(snapshot);
+  expect(
+    await prepareSharedLieutenantAddition(
+      snapshot, shared, release, () => true, approved, approved,
+    ),
+  ).toBe(snapshot);
+  expect(snapshot).toEqual(before);
+  expect(snapshot.meta.sharedLibraryRelease).toBeUndefined();
+  expect(canCheckSharedAddition(snapshot, approved)).toBe(true);
+  expect(canCheckSharedAddition(
+    { ...snapshot, meta: { ...snapshot.meta, sharedCorrectionRelease: release } },
+    approved,
+  )).toBe(false);
+  await expect(
+    prepareSharedLieutenantAddition(
+      snapshot, shared, release, () => true, approved, ["b".repeat(64)],
+    ),
+  ).rejects.toThrow(/개인 경위/);
+});
 it("protects a private edit and rolls back the whole candidate on conflict", async () => {
   const { snapshot, shared, p } = setup();
   snapshot.state.data.questions.push({
@@ -154,13 +178,10 @@ it("protects a private edit and rolls back the whole candidate on conflict", asy
     revision: 2,
   });
   const before = structuredClone(snapshot);
+  // A partial bank must still reject conflicting input even with both approvals.
   await expect(
     prepareSharedLieutenantAddition(
-      snapshot,
-      shared,
-      release,
-      () => true,
-      approved,
+      snapshot, shared, release, () => true, approved, approved,
     ),
   ).rejects.toThrow(/개인 경위/);
   expect(snapshot).toEqual(before);

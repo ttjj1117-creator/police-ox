@@ -1,5 +1,6 @@
 import { examSourceLabel } from "../exam-source";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ReadingFlowText } from "../ReadingFlowText";
 import type { Namespace, Question } from "../model";
 import { activeSession, type OriginalState } from "../engine";
 import { isEligible, subjectLabels, units } from "../validation";
@@ -121,6 +122,7 @@ export function normalizeFrequentViewState(
 }
 
 export interface FrequentIssuesProps {
+  readingFlow?: boolean;
   state: OriginalState;
   namespace: Namespace;
   ownerKey: string;
@@ -360,11 +362,13 @@ function Coverage({ result }: { result: Analysis }) {
 }
 
 function ReadingPanel({
+  readingFlow,
   row,
   view,
   onChange,
   onViewQuestion,
 }: {
+  readingFlow: boolean;
   row: FrequentRow;
   view: FrequentReadingViewState;
   onChange: (value: FrequentReadingViewState) => void;
@@ -410,7 +414,9 @@ function ReadingPanel({
           {verified.map((excerpt) => (
             <figure className="frequent-excerpt" key={excerpt.id}>
               <figcaption>{excerpt.title} · 원문 검증 발췌</figcaption>
-              <blockquote>{excerpt.text}</blockquote>
+              <blockquote>
+                <ReadingFlowText text={excerpt.text} enabled={readingFlow} />
+              </blockquote>
             </figure>
           ))}
         </section>
@@ -427,7 +433,9 @@ function ReadingPanel({
           <ul className="frequent-review-notes">
             {row.reading.notes.map((note) => (
               <li key={note.id}>
-                <p>{note.text}</p>
+                <p>
+                  <ReadingFlowText text={note.text} enabled={readingFlow} />
+                </p>
                 <small>
                   {labels.get(note.questionId) ?? "연결 문항"} ·{" "}
                   {targetLabel(note.selector)}
@@ -460,7 +468,9 @@ function ReadingPanel({
                 {labels.get(excerpt.questionId) ?? "연결 문항"} · 법률 상태
                 미검토
               </p>
-              <blockquote>{excerpt.text}</blockquote>
+              <blockquote>
+                <ReadingFlowText text={excerpt.text} enabled={readingFlow} flowJudgmentMarkers />
+              </blockquote>
             </details>
           ))}
           {!view.showAllExcerpts && contexts.length > shownContexts.length && (
@@ -486,7 +496,9 @@ function ReadingPanel({
                   {questionLabel(link.question)} · {targetLabel(link.selector)}
                 </strong>
                 {link.selector && link.expectedText ? (
-                  <blockquote>{link.expectedText}</blockquote>
+                  <blockquote>
+                    <ReadingFlowText text={link.expectedText} enabled={readingFlow} />
+                  </blockquote>
                 ) : (
                   <p className="frequent-meta">
                     문항 전체 연결입니다. 특정 지문의 연결로 세지 않습니다.
@@ -494,7 +506,8 @@ function ReadingPanel({
                 )}
                 {link.semanticReason && (
                   <p className="frequent-semantic-note">
-                    문맥 검토: {link.semanticReason}
+                    문맥 검토:{" "}
+                    <ReadingFlowText text={link.semanticReason} enabled={readingFlow} />
                   </p>
                 )}
                 <button onClick={() => onViewQuestion(link.question.id)}>
@@ -536,6 +549,7 @@ function ReadingPanel({
 }
 
 export function FrequentIssues({
+  readingFlow = true,
   state,
   namespace,
   ownerKey,
@@ -1343,6 +1357,7 @@ export function FrequentIssues({
                         </div>
                         {viewState.mode === "reading" ? (
                           <ReadingPanel
+                            readingFlow={readingFlow}
                             key={selected.key}
                             row={selected}
                             view={viewState.reading ?? emptyReadingView()}

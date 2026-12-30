@@ -374,12 +374,13 @@
   margin-bottom: 0;
 }
 
-/* Display flow only: original text and the stored question package stay intact. */
-.original-app.is-quiz .original-reading-flow {
+/* Also used by results, review, explanations and frequent issue excerpts. */
+.original-app .original-reading-flow {
   white-space: normal;
+  overflow-wrap: anywhere;
 }
-.original-app.is-quiz .original-reading-hard-break,
-.original-app.is-quiz .original-reading-verbatim {
+.original-app .original-reading-hard-break,
+.original-app .original-reading-verbatim {
   white-space: pre-wrap;
 }
 .original-app.is-quiz .original-choice-text > .ink-surface,

@@ -5,11 +5,15 @@ import { validateOriginalState } from "../storage";
 import { isWhitespaceOnlyQuestionRevision } from "../whitespace";
 import {
   canonicalExplanationValue as canonical,
+  type Explanation,
   targetText,
   questionFingerprint,
   validateExplanationPackage,
 } from "../explanations/contract";
-import { validateInstructorPackage } from "../instructor/contract";
+import {
+  type InstructorRecord,
+  validateInstructorPackage,
+} from "../instructor/contract";
 import {
   ExplanationSyncRepository,
   parseExplanationBundle,
@@ -31,6 +35,7 @@ import type { AuthSession, CloudConfig } from "./transport";
 export const approvedCorrectionReleases: readonly string[] = [
   "60812fcbef36f21761b6036b5a18dcbfb0878350310c2f46664f3175d15cdf82",
   "da3c934787389fa776a503b7a191aafec7f5d76b5347cd10ab11383c868ed9c5",
+  "5ba6bb746a74e176279397b62061525c03311ad6cc4adf17f7e2c6a8b78571eb",
 ];
 const id = z.string().min(1).max(200),
   digest = z.string().regex(/^[a-f0-9]{64}$/),
@@ -231,6 +236,29 @@ export function assertChoiceColumns(before: Question, after: Question) {
     );
   }
 }
+// Normalize only visible prose in the comparison copy. Target strings are
+// recomputed and checked against the corresponding question on each side.
+function comparableRecord(record: Explanation | InstructorRecord) {
+  const { id, questionRevision, questionFingerprint, ...rest } = record;
+  const strip = (value: string) => value.replace(/\p{White_Space}/gu, "");
+  if ("explanation" in rest) {
+    const { expectedText, ...content } = rest;
+    return { ...content, explanation: strip(content.explanation) };
+  }
+  return {
+    ...rest,
+    scope: {
+      kind: rest.scope.kind,
+      targets: rest.scope.targets.map((target) => target.selector),
+    },
+    blocks: rest.blocks.map((block) =>
+      block.type === "text"
+        ? { ...block, text: strip(block.text) }
+        : { ...block, alt: strip(block.alt) },
+    ),
+  };
+}
+
 export async function prepareCorrection(
   s: AccountSnapshot,
   planValue: unknown,
@@ -338,28 +366,10 @@ export async function prepareCorrection(
     const a = (bp as any)?.[field].find((r: any) => r.id === b.beforeRecordId),
       n = (ap as any)?.[field].find((r: any) => r.id === b.afterRecordId);
     check(a && n && a.id !== n.id, "기존 해설 ID 덮어쓰기 또는 결합 누락");
-    const omit = (r: any) => {
-      const {
-        id,
-        questionRevision,
-        questionFingerprint,
-        expectedText,
-        scope,
-        ...rest
-      } = r;
-      return rest;
-    };
     check(
-      canonical(omit(a)) === canonical(omit(n)),
+      canonical(comparableRecord(a)) === canonical(comparableRecord(n)),
       "해설 문장·판정·검수 상태 변경",
     );
-    if (b.kind === "instructor")
-      check(
-        a.scope.kind === n.scope.kind &&
-          canonical(a.scope.targets.map((t: any) => t.selector)) ===
-            canonical(n.scope.targets.map((t: any) => t.selector)),
-        "해설 선택자 변경",
-      );
     const q = old.get(a.questionId);
     check(q, "과거 해설 기준 문항 없음");
     if ((await correctionHash(q)) === qp.get(q.id)?.before) {

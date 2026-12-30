@@ -11,6 +11,7 @@ import { queueChanges, type AccountSnapshot } from "./local";
 export const approvedLieutenantReleases: readonly string[] = [
   "60812fcbef36f21761b6036b5a18dcbfb0878350310c2f46664f3175d15cdf82",
   "da3c934787389fa776a503b7a191aafec7f5d76b5347cd10ab11383c868ed9c5",
+  "5ba6bb746a74e176279397b62061525c03311ad6cc4adf17f7e2c6a8b78571eb",
 ];
 
 export function canCheckSharedAddition(
@@ -19,6 +20,7 @@ export function canCheckSharedAddition(
 ): boolean {
   return (
     approved.length > 0 &&
+    snapshot.meta.sharedCorrectionRelease !== approved.at(-1) &&
     approved.indexOf(snapshot.meta.sharedLibraryRelease ?? "") <
       approved.length - 1 &&
     !activeSession(snapshot.state) &&
@@ -35,6 +37,7 @@ export async function prepareSharedLieutenantAddition(
   releaseId: string,
   current: () => boolean,
   approved: readonly string[] = approvedLieutenantReleases,
+  correctionReleases: readonly string[] = [],
 ): Promise<AccountSnapshot> {
   if (
     !current() ||
@@ -76,6 +79,15 @@ export async function prepareSharedLieutenantAddition(
   ];
   const blockedQuestions = new Set(removed);
   const existing = new Map(snapshot.state.data.questions.map((q) => [q.id, q]));
+  // An already installed bank belongs to the pinned correction path. Leave it
+  // and its markers untouched here: that path checks each prior hash, package,
+  // grading revision and explanation binding before it can change anything.
+  if (
+    correctionReleases.includes(releaseId) &&
+    questions.length > 0 &&
+    questions.every((q) => existing.has(q.id) || blockedQuestions.has(q.id))
+  )
+    return snapshot;
   for (const q of questions)
     if (
       !blockedQuestions.has(q.id) &&

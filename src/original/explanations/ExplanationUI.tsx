@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReadingFlowText } from "../ReadingFlowText";
 import type { Asset, Namespace, Question } from "../model";
 import type { OriginalState } from "../engine";
 import { activeSession } from "../engine";
@@ -200,12 +201,14 @@ function displayReferences(
   }));
 }
 export function ExplanationView({
+  readingFlow = true,
   question,
   assets,
   packages,
   namespace,
   libraryState,
 }: {
+  readingFlow?: boolean;
   question: Question;
   assets: Asset[];
   packages: ExplanationPackage[];
@@ -302,8 +305,12 @@ export function ExplanationView({
                 </p>
               ) : (
                 <>
-                  <p className="explanation-target">{e.expectedText}</p>
-                  <p className="explanation-reason">{e.explanation}</p>
+                  <p className="explanation-target">
+                    <ReadingFlowText text={e.expectedText} enabled={readingFlow} />
+                  </p>
+                  <p className="explanation-reason">
+                    <ReadingFlowText text={e.explanation} enabled={readingFlow} flowJudgmentMarkers />
+                  </p>
                   {displayReferences(e.references).map((ref, n) => {
                     const b = index.bm.get(ref.basisId)!;
                     return (
@@ -329,7 +336,9 @@ export function ExplanationView({
                           return (
                             <div key={id}>
                               <b>{i.title}</b>
-                              <blockquote>{i.excerpt}</blockquote>
+                              <blockquote>
+                                <ReadingFlowText text={i.excerpt} enabled={readingFlow} />
+                              </blockquote>
                               <p className="original-muted">
                                 발췌 위치: {i.locator}
                               </p>

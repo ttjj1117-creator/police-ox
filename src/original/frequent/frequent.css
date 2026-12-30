@@ -485,6 +485,7 @@
   margin: 14px 0;
 }
 .frequent-review-notes li p {
+  white-space: pre-wrap;
   margin: 0 0 5px;
 }
 .frequent-review-notes small {
@@ -523,6 +524,7 @@
   font-size: 0.88em;
 }
 .frequent-semantic-note {
+  white-space: pre-wrap;
   font-size: 0.9em;
   color: #50654e;
 }
